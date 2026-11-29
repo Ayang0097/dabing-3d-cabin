@@ -92,14 +92,13 @@ window.makeCabinPortal=function(room){
         vec2 rootPosition=(texCoord-vec2(.514,.492))/vec2(.485,.500);
         float grain=.019*sin(texCoord.x*43.0+texCoord.y*26.0)+
                     .014*sin(texCoord.y*57.0-texCoord.x*22.0);
-        float wallBlend=smoothstep(.52,1.03,length(rootPosition)+grain)*(1.0-engraving*.94);
-        float alpha=smoothstep(.19,.92,bark.a)*(1.0-.97*wallBlend);
+        // Fade the root tips into the plaster beneath, including its texture and lighting.
+        float wallBlend=smoothstep(.47,.96,length(rootPosition)+grain)*(1.0-engraving*.94);
+        float alpha=smoothstep(.19,.92,bark.a)*(1.0-.99*wallBlend);
         if(alpha<.004)discard;
 
-        float exposedBark=smoothstep(.94,1.18,apertureDistance)*(1.0-.83*engraving);
-        vec3 barkColor=bark.rgb*mix(vec3(1.0),vec3(.84,.79,.75),exposedBark);
-        float wallTint=smoothstep(1.08,1.85,apertureDistance)*(1.0-engraving);
-        barkColor=mix(barkColor,barkColor*vec3(1.04,.79,.58)+vec3(.10,.055,.025),wallTint*.62);
+        float exposedBark=smoothstep(.98,1.34,apertureDistance)*(1.0-.96*engraving);
+        vec3 barkColor=bark.rgb*mix(vec3(1.0),vec3(.60,.48,.37),exposedBark);
         vec2 wick=(texCoord-vec2(.586,.464))*vec2(6.7,5.1);
         float light=exp(-dot(wick,wick))*depth;
         float pulse=.058*sin(time*.81)+.021*sin(time*1.56+.7);
@@ -121,7 +120,7 @@ window.makeCabinPortal=function(room){
 
   const softShadow=canvas(128,128,()=>{});
   const shadow=mesh(door,new T.PlaneGeometry(width*1.025,height*1.025),new T.MeshBasicMaterial({
-    map:softShadow,transparent:true,opacity:.32,depthWrite:false,toneMapped:false
+    map:softShadow,transparent:true,opacity:.26,depthWrite:false,toneMapped:false
   }),.013,-.018,.005);
   shadow.castShadow=shadow.receiveShadow=false;
 
