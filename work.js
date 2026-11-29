@@ -375,7 +375,6 @@ window.CabinOutfitModelsReady.then(() => {
   ]);
   function readyRole(bot){
     const id=bot.skill||bot.id,name=esc(bot.name),fields=draft(bot.id);
-    if(bot.remote)return '<p>'+name+'是一位在线玩家。走近后可以邀请碰杯。</p>';
     if(id==='grok'){
       const original=bot.sourceId?CabinGrokTransfer.promptLink('请继续你的工作。先告诉我可以提供什么材料。',bot.sourceId):'';
       const notes=bot.instructions?'<details class="exchange-alternate"><summary>查看带来的工作指令</summary><p class="grok-imported-instructions">'+esc(bot.instructions)+'</p></details>':'';
@@ -462,7 +461,7 @@ window.CabinOutfitModelsReady.then(() => {
       let work=body.querySelector('.bot-work');
       const revision=String(b.revision??0);
       if(!work||work.dataset.botId!==id||work.dataset.revision!==revision){
-        const outfit=b.community?(b.editable&&CabinCommunity.owns(b.id)?'<button type="button" class="quiet bot-change-outfit" data-act="editShared">编辑我的 Bot</button><button type="button" class="quiet" data-act="deleteShared">删除我的 Bot</button>':''):'<button type="button" class="quiet bot-change-outfit" data-act="outfit">换装</button>';
+        const outfit=b.community?(CabinCommunity.enabled&&b.editable&&CabinCommunity.owns(b.id)?'<button type="button" class="quiet bot-change-outfit" data-act="editShared">编辑我的 Bot</button><button type="button" class="quiet" data-act="deleteShared">删除我的 Bot</button>':''):'<button type="button" class="quiet bot-change-outfit" data-act="outfit">换装</button>';
         const own=!b.community&&CabinBotCatalog.all().some(record=>record.id===b.id);
         const manage=own?'<button type="button" class="quiet" data-act="editLocal">编辑我的 Bot</button><button type="button" class="quiet" data-act="deleteLocal">删除我的 Bot</button>':'';
         body.innerHTML=`<div class="bot-card">
@@ -477,9 +476,7 @@ window.CabinOutfitModelsReady.then(() => {
               <button type="button" class="quiet" data-interaction="fly">飞起来</button>
               <button type="button" class="quiet" data-interaction="sit">坐下</button>
               <button type="button" class="quiet" data-interaction="roll">快速滚动</button>
-              <button type="button" class="quiet" data-interaction="invite">邀请碰杯</button>
             </div>
-            <p class="bot-social-note">向在线玩家发送碰杯邀请，等待对方接受。</p>
           </section>
           <div class="bot-work"></div>
           <section class="grok-transfer"></section>
@@ -503,9 +500,8 @@ window.CabinOutfitModelsReady.then(() => {
     else if(which==='roster'){
       title('在场 '+H.bots.length+' / '+H.capacity+' 位 Bot','找一位 Bot');
       const community=CabinCommunity.enabled?'<button class="quiet" data-act="community">投稿名册</button>':'';
-      const createLabel=CabinCommunity.enabled?'本机新增 Bot':'新增 Bot';
       const exchangeLabel=CabinCommunity.enabled?'Grok 双向迁移 ↔':'导入 Grok Bot';
-      const localActions='<button class="act" data-act="createBot">＋ '+createLabel+'</button>'+(publicSite?'':'<button class="quiet" data-act="exchange">'+exchangeLabel+'</button>');
+      const localActions='<button class="act" data-act="createBot">＋ 放入 Bot</button>'+(publicSite?'':'<button class="quiet" data-act="exchange">'+exchangeLabel+'</button>');
       const actions=localActions+community;
       body.innerHTML=(actions?'<div class="grok-actions roster-actions">'+actions+'</div>':'')+H.bots.map(b=>'<button class="roster-row" data-bot="'+esc(b.id)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(b.shape,b.color,b.outfit,b.name))+'" alt=""><span class="row-main"><b>'+esc(b.name)+' · '+esc(b.job)+'</b><small data-status="'+esc(b.id)+'">'+esc(b.status)+'</small></span><em>↗</em></button>').join('');
       if(H.waitingGuests.length){
@@ -545,26 +541,29 @@ window.CabinOutfitModelsReady.then(() => {
       CabinGrokExchange.mount(body,copyToClipboard,settings);
     }
     else if(which==='creator'){
-      title(CabinCommunity.enabled?'仅自己可见':'在店伙伴','新增 Bot');
+      title('在店伙伴','放入 Bot');
       CabinBotCreator.mount(body,async raw=>{
         if(raw.imported){
-          const profile={...raw.imported,name:raw.name,shape:raw.shape,color:raw.color,outfit:raw.outfit};
+          const profile={...raw.imported,name:raw.name||raw.imported.name,shape:raw.shape,color:raw.color,outfit:raw.outfit};
           const response=await H.importGrok(profile);
           if(response.ok){if(response.bot)H.open('bot',response.bot.id);else H.open('roster');H.toast((response.bot?.name||response.record.name)+'已导入');}
           return response;
         }
-        if(CabinCommunity.enabled){
+        if(raw.publish&&CabinCommunity.enabled){
           const role=CabinCharacters.roles.find(item=>item.id===raw.skill);
           const job=raw.skill==='external'?(raw.job||'外部助手'):(role?.guest??role)?.job;
           const instructions=[raw.sharedInstructions,raw.instructions,raw.url?'Bot 网址：'+raw.url:''].filter(Boolean).join('\n\n')||'这是一位来到小屋的 Bot。';
           try{
-            const bot=await CabinCommunity.createShared({name:raw.name,job,instructions,externalUrl:raw.url||'',shape:raw.shape,color:raw.color,outfit:raw.outfit},raw.sharedRequestId);
+            const bot=await CabinCommunity.createShared({name:raw.name||CabinBotCatalog.defaultName(raw.shape),job,instructions,externalUrl:raw.url||'',shape:raw.shape,color:raw.color,outfit:raw.outfit},raw.sharedRequestId);
             if(H.byId(bot.id))H.open('bot',bot.id);else H.open('community');
             H.toast(bot.name+'已创建，仅创建者可以编辑');return {ok:true};
           }catch(error){return {ok:false,error:error.message};}
         }
         const response=H.createBot(raw);
-        if(response.ok){H.open('bot',response.bot.id);H.toast(response.bot.name+'已保存在当前浏览器');}
+        if(response.ok){
+          if(response.bot){H.open('bot',response.bot.id);H.toast(response.bot.name+'已放入小屋');}
+          else{H.open('roster');H.toast(response.record.name+'已保存，在候场伙伴中可查看');}
+        }
         return response;
       },()=>H.open('roster'));
     }
@@ -637,9 +636,18 @@ window.CabinOutfitModelsReady.then(() => {
   }
   body.addEventListener('input',e=>{const id=e.target.id,v=e.target.value;if(['transcript','letterTo','letterFrom','letterLine','rhymeLine'].includes(id))draft(H.selected())[id]=v;if(id==='tempo'){tempo=Number(v);$('tempoVal').textContent=v;}});
   body.addEventListener('change',e=>{if(e.target.id==='town'){draft(H.selected()).town=Number(e.target.value);townCard();}});
-  function handleAction(e){const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+  let avatarRequest=0;
+  async function handleAction(e){const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
     if(d.interaction){H.interactWithBot(H.selected(),d.interaction);return;}
-    if(d.avatar){const result=H.selectPlayerAvatar(d.avatar);if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);return;}
+    if(d.avatar){
+      const request=++avatarRequest;
+      const appearance=H.playerAppearances().find(item=>item.id===d.avatar);
+      if(appearance&&window.CabinModelLoader?.lazy)await CabinModelLoader.outfits([appearance]);
+      if(request!==avatarRequest||!b.isConnected||H.drawer()!=='avatar')return;
+      const result=H.selectPlayerAvatar(d.avatar);
+      if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);
+      return;
+    }
     if(d.copyAvatar){const source=[...CabinBotCatalog.all(),...CabinCommunity.myBots()].find(item=>item.id===d.copyAvatar);if(!source){H.toast('找不到原 Bot');return;}const result=H.createPlayerAppearance({...source,name:source.name.slice(0,20)});if(result.ok){H.open('avatar');H.toast('已复制为独立形象');}else H.toast(result.error);return;}
     if(d.editAvatar){H.open('avatarEdit',d.editAvatar);return;}
     if(d.deleteAvatar){if(window.confirm('确定删除这个形象吗？不会删除任何 Bot。')){const result=H.deletePlayerAppearance(d.deleteAvatar);if(result.ok){H.open('avatar');H.toast('形象已删除');}else H.toast(result.error);}return;}
@@ -685,7 +693,7 @@ window.CabinOutfitModelsReady.then(() => {
       const beat=Math.max(0,Math.min(drumSteps/2,Math.floor(played/(kitPlayback.step*2))+1));
       if(beat!==beatNum){beatNum=beat;showBeat();}
     }
-    if(H.player.hasCup&&!H.player.sharedToast){
+    if(H.player.hasCup){
       const left=Math.max(0,(sipTime-now)/740);
       H.player.sipMix=Math.sin(Math.PI*left);
       if(!left&&!selectedDrink)H.player.hasCup=false;

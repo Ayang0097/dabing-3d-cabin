@@ -104,7 +104,7 @@ window.CabinWardrobe=(()=>{
   let rebuildVersion=0;
   function rebuild(){
     const version=++rebuildVersion,loadedBefore=window.CabinModelLoader?.loaded().length||0;
-    if(window.CabinPublication?.lazyModels)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===rebuildVersion&&dialog.open&&CabinModelLoader.loaded().length>loadedBefore){thumbnails.clear();rebuild();renderCards();}});
+    if(window.CabinModelLoader?.lazy)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===rebuildVersion&&dialog.open&&CabinModelLoader.loaded().length>loadedBefore){thumbnails.clear();rebuild();renderCards();}});
     figure.clear();body=CabinBotArt.make(figure,shape,color);outfit=CabinOutfit.normalize(outfit,shape);model=CabinBotAccessories.build(shape,body,outfit);figure.add(model);
     body.shell.visible=!model.userData.wholeLook;CabinBotAccessories.poseEyes(body.eyes,model.getObjectByName('eyes'),outfit.eyes,0,outfit.eyes==='wink'?1:0,CabinBotAccessories.obscuresEyes(outfit.glasses),model);
     figure.position.y=-.52-body.bounds.min.y;model.traverse(o=>{if(o.isMesh)o.castShadow=true;});

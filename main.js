@@ -208,7 +208,7 @@
     return records.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   }
   function createPlayerAppearance(raw){
-    const name=typeof raw?.name==='string'?raw.name.trim():'';
+    const name=(typeof raw?.name==='string'?raw.name.trim():'')||CabinBotCatalog.defaultName(raw?.shape);
     if(!name||name.length>20)return {ok:false,error:'请输入 1 到 20 字的形象名称。'};
     if(!CabinBotArt.shapes.some(s=>s.value===raw.shape)||!/^#[0-9a-f]{6}$/i.test(raw.color||''))return {ok:false,error:'请选择有效的外形和颜色。'};
     const id='appearance-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -219,8 +219,8 @@
   function updatePlayerAppearance(id,raw){
     const previous=playerAppearances().find(r=>r.id===id);
     if(!previous)return {ok:false,error:'找不到这个形象。'};
-    const name=typeof raw?.name==='string'?raw.name.trim():'';
-    if(!name||name.length>20)return {ok:false,error:'请输入 1 到 20 字的形象名称。'};
+    const name=(typeof raw?.name==='string'?raw.name.trim():'')||previous.name;
+    if(name.length>20)return {ok:false,error:'请输入 1 到 20 字的形象名称。'};
     if(!CabinBotArt.shapes.some(s=>s.value===raw.shape)||!/^#[0-9a-f]{6}$/i.test(raw.color||''))return {ok:false,error:'请选择有效的外形和颜色。'};
     if(playerAvatarId===id&&entered&&(player.seat!=null||player.seatMotion))return {ok:false,error:'请先起身，再修改当前形象。'};
     const record={...previous,name,shape:raw.shape,color:raw.color,outfit:CabinOutfit.normalize(raw.outfit,raw.shape)};
@@ -795,13 +795,7 @@
   }
   function createBot(raw){
     const checked=CabinBotCatalog.prepare(raw);
-    if(!checked.ok)return checked;
-    if(bots.length>=capacity)return {ok:false,error:'小屋已满员，同时最多容纳 '+capacity+' 位 Bot。'};
-    const b=makeGuest(checked.record,true);
-    if(!b)return {ok:false,error:'小屋过道暂时挤满了，等伙伴走开一点再试。'};
-    try{CabinBotCatalog.save(checked.record);}
-    catch{discardArrival(b);return {ok:false,error:'浏览器没能保存这位伙伴，请检查本地存储权限或剩余空间后再试。'};}
-    return {ok:true,bot:registerBot(b)};
+    return checked.ok?saveGuest(checked.record):checked;
   }
   async function importGrok(raw){
     const checked=await CabinBotCatalog.prepareGrok(raw);
@@ -809,9 +803,12 @@
     const record=checked.record,existing=byId(record.id);
     if(existing)return {ok:true,bot:existing,existed:true};
     if(waitingGuests.some(b=>b.id===record.id))return {ok:true,record,waiting:true};
-    const guest=makeGuest(record,true);
+    return saveGuest(record);
+  }
+  function saveGuest(record){
     try{CabinBotCatalog.save(record);}
-    catch{if(guest)discardArrival(guest);return {ok:false,error:'小屋未能保存这位伙伴。请在允许本地存储的浏览器打开。'};}
+    catch{return {ok:false,error:'未能保存 Bot，请检查浏览器的存储权限和剩余空间。'};}
+    const guest=makeGuest(record,true);
     if(guest)return {ok:true,bot:registerBot(guest)};
     waitingGuests.push(record);
     return {ok:true,record,waiting:true};
@@ -832,7 +829,6 @@
     openPanel('bot',id);
   }
   function removeGuest(bot){
-    bot.userNameLabel?.remove();
     for(const seat of room.seats){
       if(seat.occupied===bot.id)seat.occupied=null;
       if(seat.reserved===bot.id)seat.reserved=null;
@@ -997,7 +993,6 @@
     if(waitingGuests.length&&elapsed>=nextAdmission){admitSavedGuests();nextAdmission=elapsed+8;}
     const snd=window.CabinWork;
     for(const b of bots){const talking=isTalking(b);
-      if(b.remote){CabinCharacters.animate(b,tNow,dt,null,false,false);continue;}
       if(b.seatMotion)advanceSeatMotion(b,dt);
       else if(!talking&&b.walk)advance(b,dt);
       else if(!talking&&b.hold&&elapsed>b.hold.until){
@@ -1159,7 +1154,6 @@
     }
     return null;
   }
-  // These are local room actions. Live invitations need a separate player-presence service.
   let socialMotion=null;
   const snowballs=[];
   const snowGeometry=new T.SphereGeometry(.035,16,12);
@@ -1167,11 +1161,6 @@
   function interactWithBot(id,action){
     const bot=byId(id);
     if(!entered||!bot){toast('请先进屋，再选择一位 Bot');return false;}
-    if(action==='invite'){
-      if(!bot.remote){toast('请选择一位在线玩家的 Bot');return false;}
-      if(!window.CabinMultiplayer?.connected()){toast('请先开启在线互动');return false;}
-      window.CabinMultiplayer.invite(bot.id);return true;
-    }
     if(action==='sit'){
       const available=room.seats.filter(s=>!s.occupied&&!s.reserved).sort((a,b)=>
         Math.hypot(a.x-pos.x,a.z-pos.z)-Math.hypot(b.x-pos.x,b.z-pos.z));
@@ -1213,67 +1202,6 @@
       player.motion.position.y+=.55*envelope/Math.max(player.model.scale.y,.01);
       player.motion.rotation.z+=.12*Math.sin(t*5)*envelope;
     }else player.motion.rotation.z+=t*13*envelope;
-  }
-
-  let toastPerformance=null;
-  function syncOnlinePlayers(peers){
-    const ids=new Set(peers.map(p=>p.id));
-    for(const b of [...bots])if(b.remote&&!ids.has(b.id))removeGuest(b);
-    for(const peer of peers){
-      let bot=byId(peer.id);
-      const appearance=JSON.stringify([peer.shape,peer.color,peer.outfit]);
-      if(bot&&bot.remote&&bot.onlineAppearance!==appearance&&toastPerformance?.other!==bot){removeGuest(bot);bot=null;}
-      if(!bot){
-        if(bots.length>=capacity)continue;
-        bot=CabinCharacters.make(scene,{id:peer.id,name:peer.name,job:'在线玩家',skill:'avatar',shape:peer.shape,color:peer.color,outfit:peer.outfit,scale:player.scale,x:peer.x,z:peer.z,yaw:peer.yaw},bots.length);
-        bot.remote=true;bot.onlineAppearance=appearance;registerBot(bot);
-      }
-      bot.name=peer.name;bot.root.position.set(peer.x,peer.y,peer.z);bot.root.rotation.y=peer.yaw;bot.status='在线';
-      setUserLabel(bot,peer.name);
-    }
-  }
-  function setUserLabel(bot,name){
-    if(!bot.userNameLabel){bot.userNameLabel=document.createElement('span');bot.userNameLabel.className='user-name-label';main.append(bot.userNameLabel);}
-    bot.userNameLabel.textContent=name||'';
-  }
-  function updateUserLabels(){
-    const rect=main.getBoundingClientRect(),point=new T.Vector3();
-    for(const bot of [player,...bots.filter(b=>b.remote)]){
-      const label=bot.userNameLabel;if(!label)continue;
-      if(!bot.root.visible||(!entered&&!entering)){label.hidden=true;continue;}
-      bot.root.getWorldPosition(point);point.y+=Math.max(bot.height||0,bot.outfitHeight||0)+.10;point.project(camera);
-      const visible=point.z>-1&&point.z<1&&Math.abs(point.x)<1.05&&Math.abs(point.y)<1.05;
-      label.hidden=!visible;if(visible){label.style.left=(point.x*.5+.5)*rect.width+'px';label.style.top=(-point.y*.5+.5)*rect.height+'px';}
-    }
-  }
-  function startSharedToast(otherId,start){
-    const other=byId(otherId);if(!other)return;
-    const oldPlayerCup=player.hasCup,oldOtherCup=other.hasCup;
-    if(!player.cup.userData.toastVessel){
-      const vessel=new T.Group();HouseKit.cylinder(vessel,0,0,0,.076,.056,.144,HouseKit.mat(0xf6e5ba),20);
-      HouseKit.cylinder(vessel,0,.074,0,.066,.066,.004,HouseKit.mat(0x955a31),24);player.cup.add(vessel);player.cup.userData.toastVessel=vessel;
-    }
-    player.cup.userData.toastVessel.visible=!oldPlayerCup;
-    player.hasCup=other.hasCup=true;player.sharedToast=true;player.sipMix=other.sipMix=0;
-    toastPerformance={other,start,oldPlayerCup,oldOtherCup};toast('碰杯邀请已接受，准备举杯');
-  }
-  function updateSharedToast(){
-    if(!toastPerformance)return;
-    const v=toastPerformance,t=(Date.now()-v.start)/1000;
-    if(t>4.3){player.hasCup=v.oldPlayerCup;v.other.hasCup=v.oldOtherCup;player.sharedToast=false;player.cup.userData.toastVessel.visible=false;player.sipMix=undefined;v.other.sipMix=undefined;toastPerformance=null;return;}
-    const sip=t<0?0:t<1.2?.35*Math.sin(Math.PI*t/2.4):t<2.2?.38:t<3.4?.38+.62*Math.sin(Math.PI*(t-2.2)/2.4):0;
-    player.sipMix=v.other.sipMix=sip;
-  }
-  function poseSharedToastCups(){
-    if(!toastPerformance)return;
-    const {other,start}=toastPerformance,t=(Date.now()-start)/1000;
-    // Bring both cups to the same point for the clink, then return them to the drinking pose.
-    const amount=t<.4||t>2.3?0:t<1.1?(t-.4)/.7:t<1.7?1:(2.3-t)/.6;
-    if(amount<=0)return;
-    player.frame.updateWorldMatrix(true,false);other.frame.updateWorldMatrix(true,false);
-    const a=player.cup.getWorldPosition(new T.Vector3()),b=other.cup.getWorldPosition(new T.Vector3());
-    const midpoint=a.add(b).multiplyScalar(.5);
-    for(const bot of [player,other])bot.cup.position.lerp(bot.frame.worldToLocal(midpoint.clone()),amount);
   }
 
   function goFloor(destination){
@@ -1341,9 +1269,7 @@
   const drawerWood=window.CabinSurfaceImages?.['timber-color.webp']||'textures/timber-color.webp';
   $('drawer').style.setProperty('--drawer-wood',`url("${drawerWood}")`);
   let exhibitReturn=null;
-  let panelRequest=0;
-  async function openPanel(which,id){
-    const request=++panelRequest;
+  function openPanel(which,id){
     if(publicSite&&which==='exchange')return;
     if(!entered&&which!=='origins'&&which!=='exhibit'&&which!=='exchange')return;
     if(which==='exhibit'&&!room.exhibits.some(e=>e.city===id))return;
@@ -1371,7 +1297,6 @@
     }
   }
   function close(){
-    panelRequest++;
     if(exhibitDialog.open)exhibitDialog.close();
     exhibitReturn=null;drawerMode=null;selectedId=null;
     $('drawer').hidden=true;main.classList.remove('panel-open');
@@ -1412,12 +1337,9 @@
   }
   function enter(){
     if(entering||entered)return;
-    if(!window.CabinMultiplayer){toast('正在准备用户身份，请稍候');return;}
-    if(!window.CabinMultiplayer.hasName()){window.CabinMultiplayer.requestName(enter);return;}
     const spawn=[landing,...[-.62,.62,-1.12,1.12].map(offset=>new T.Vector3(landing.x+offset,0,landing.z)),
       new T.Vector3(landing.x,0,landing.z+.32)].find(point=>nav.clear(point.x,point.z,player.routeRadius)&&canPass(player,point,point));
     if(!spawn){toast('门口有点挤，等伙伴走开再进屋');return;}
-    setUserLabel(player,window.CabinMultiplayer.userName());window.CabinMultiplayer.connect();
     releaseCanvasPointer();
     pos.copy(spawn);yaw=arrivalYaw;pitch=arrivalPitch;player.root.rotation.y=Math.PI+yaw;
     player.root.visible=true;playerView.reset();
@@ -1759,7 +1681,7 @@
         $('entry').hidden=true;$('playUI').hidden=false;$('player-location').hidden=false;
         if(grokArrival){const id=grokArrival;grokArrival=null;greetArrival(id);}
         else if(entranceExhibit){const city=entranceExhibit;entranceExhibit=null;visitExhibit(city);}
-        else notify('点地板走动，按空格跳跃；点「我的形象」切换外观。',true);
+        else notify('点「放入 Bot」添加伙伴，点地板可以走动。',true);
       }
     }else if(entered){
       for(const {door,side} of room.doors)door.rotation.y=T.MathUtils.damp(door.rotation.y,side*.78,2.3,dt);
@@ -1842,7 +1764,7 @@
     }
     camera.updateMatrixWorld();
   }
-  const api={interactWithBot,syncOnlinePlayers,startSharedToast,capacity,waitingGuests,visitWaitingGuest,overview:()=>overview,backToDoor,bots,byId,createBot,editLocalBot,deleteLocalBot,importGrok,showImportedBot,syncCommunityBots,setBotOutfit,selectPlayerAvatar,playerAppearances,createPlayerAppearance,updatePlayerAppearance,deletePlayerAppearance,playerAvatar:()=>playerAvatarId,player,room,scene,renderer,camera,open:openPanel,close,toast,notify,chooseSeat,goBot,visitExhibit,takeCup,entered:()=>entered,drawer:()=>drawerMode,selected:()=>selectedId,seat:()=>player.seat,position:()=>pos,roomTime:()=>elapsed*1000,serving:()=>barOrders.size>0,refresh:()=>drawerMode&&window.CabinWork?.render(drawerMode,selectedId)};
+  const api={interactWithBot,capacity,waitingGuests,visitWaitingGuest,overview:()=>overview,backToDoor,bots,byId,createBot,editLocalBot,deleteLocalBot,importGrok,showImportedBot,syncCommunityBots,setBotOutfit,selectPlayerAvatar,playerAppearances,createPlayerAppearance,updatePlayerAppearance,deletePlayerAppearance,playerAvatar:()=>playerAvatarId,player,room,scene,renderer,camera,open:openPanel,close,toast,notify,chooseSeat,goBot,visitExhibit,takeCup,entered:()=>entered,drawer:()=>drawerMode,selected:()=>selectedId,seat:()=>player.seat,position:()=>pos,roomTime:()=>elapsed*1000,serving:()=>barOrders.size>0,refresh:()=>drawerMode&&window.CabinWork?.render(drawerMode,selectedId)};
   window.Cabin=api;
   installCabinReflection(scene);
   const map=makeRoomMap(room,visitExhibit,clearKeys);
@@ -1876,7 +1798,7 @@
     if(nextFrame<=n+.5)nextFrame=n+period;
     paceResolution(n,n-last,rate,continuing);
     const dt=Math.min(.09,Math.max(.001,(n-last)/1000));last=n;elapsed+=dt;tNow+=dt;
-    contacts.sync();updateSharedToast();updatePlayer(dt);updateSocialEffects();updateCamera(dt);map.update(pos,player.root.visible?player.root.rotation.y-Math.PI:yaw);tickAgents(dt);art.update(tNow);
+    contacts.sync();updatePlayer(dt);updateSocialEffects();updateCamera(dt);map.update(pos,player.root.visible?player.root.rotation.y-Math.PI:yaw);tickAgents(dt);art.update(tNow);
     movePoint.material.opacity=Math.max(0,movePoint.material.opacity-dt*.55);movePoint.visible=movePoint.material.opacity>.01;
     if(elapsed-lastEvent>9&&ambientEvent.textContent)ambientEvent.textContent='';
     if(entered&&!drawerMode&&!reading){
@@ -1886,7 +1808,7 @@
     }else if(hoverPoint)clearHover();
     const ambientTime=reduceMotion?0:tNow;
     room.portal.update(tNow);room.updateWindow(tNow);roomLights.update(ambientTime);hearthFire.update(ambientTime,tNow);
-    updateCrowdDetail();window.CabinWork?.tick(dt);poseSharedToastCups();renderer.render(scene,camera);updateUserLabels();
+    updateCrowdDetail();window.CabinWork?.tick(dt);renderer.render(scene,camera);
     if(openingReady && window.SCENE_STATUS.hearth!=="loading"){window.SCENE_READY=true;window.CabinFirstReadyAt??=performance.now();window.finishCabinBoot?.();}
     if(!openingShown){
       openingShown=true;main.removeAttribute('data-loading');

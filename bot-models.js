@@ -115,19 +115,42 @@ function cabinStylesForValues(values){
   const selected=new Set(values);
   return cabinModelStyles.filter(id=>selected.has(cabinWholeAssets[id]?.[1])||selected.has(id)||selected.has(id.replace(/^(wear_|hat_)/,''))||selected.has(id.replace(/Fitted$/,'')));
 }
-const cabinSavedStyles=[];
-try{for(let i=0;i<localStorage.length;i++){
-  const key=localStorage.key(i);if(!/^folkhouse-(custom-bot|role-outfit|appearance)-v1:/.test(key))continue;
-  const saved=JSON.parse(localStorage.getItem(key));cabinSavedStyles.push(...Object.values(saved?.outfit||saved||{}).filter(v=>typeof v==='string'));
-}}catch{}
+function cabinStylesForRecord(record){
+  const styles=cabinStylesForValues(Object.values(record.outfit||{}));
+  return styles.filter(id=>{
+    if(!record.shape)return true;
+    if(cabinWholeAssets[id])return cabinWholeAssets[id][0]===record.shape;
+    if(id.endsWith('Fitted')||id.startsWith('hat_'))return record.shape==='star';
+    return true;
+  });
+}
+function cabinStartupStyles(){
+  const styles=new Set();
+  try{
+    const activeAppearance='folkhouse-appearance-v1:'+localStorage.getItem('folkhouse-player-avatar-v1');
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(key!==activeAppearance&&!/^folkhouse-(custom-bot|role-outfit)-v1:/.test(key))continue;
+      try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(!saved||typeof saved!=='object')continue;
+        const record=key.startsWith('folkhouse-role-outfit-')?{outfit:saved}:saved;
+        for(const id of cabinStylesForRecord(record))styles.add(id);
+      }catch{/* Continue restoring the other saved Bots. */}
+    }
+  }catch{/* Storage can be unavailable in a private browsing session. */}
+  return styles;
+}
+// The cabin (including the embedded file) only decodes outfits it actually uses.
+const cabinLazyModels = window.CabinPublication?.lazyModels ?? Boolean(window.document?.getElementById('house'));
 window.CabinModelLoader={
+  lazy:cabinLazyModels,
   all:()=>cabinLoadStyles(cabinModelStyles),
   shape:shape=>cabinLoadStyles(cabinModelStyles.filter(id=>cabinWholeAssets[id]?cabinWholeAssets[id][0]===shape:id.startsWith('wear_')?CabinOutfit.accessoryOwner('hat',id.slice(5))===shape:shape==='star')),
-  outfits:records=>cabinLoadStyles(records.flatMap(r=>cabinStylesForValues(Object.values(r.outfit||{})).filter(id=>!r.shape||(cabinWholeAssets[id]?cabinWholeAssets[id][0]===r.shape:(!id.endsWith('Fitted')&&!id.startsWith('hat_'))||r.shape==='star')))),
+  outfits:records=>cabinLoadStyles(records.flatMap(cabinStylesForRecord)),
   complete:()=>cabinModelStyles.every(id=>cabinLoadedModels.has(id)),
   loaded:()=>[...cabinLoadedModels]
 };
-// The offline export retains its eagerly loaded, self-contained wardrobe.
-window.CabinOutfitModelsReady=window.CabinPublication?.lazyModels
-  ?cabinLoadStyles(cabinStylesForValues(cabinSavedStyles))
+window.CabinOutfitModelsReady=cabinLazyModels
+  ?cabinLoadStyles(cabinStartupStyles())
   :cabinLoadStyles(cabinModelStyles);

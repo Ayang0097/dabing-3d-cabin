@@ -50,7 +50,7 @@ window.CabinBotCreator = (() => {
       image.alt=rear?'Bot 背面预览':'Bot 正面预览';
       image.src=portrait(shape,color,outfit,name,rear);
       const before=window.CabinModelLoader?.loaded().length||0;
-      if(window.CabinPublication?.lazyModels)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===previewVersion&&image.isConnected&&CabinModelLoader.loaded().length>before)update();});
+      if(window.CabinModelLoader?.lazy)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===previewVersion&&image.isConnected&&CabinModelLoader.loaded().length>before)update();});
       const catalog=window.CabinWardrobeReferences?.[shape];
       comparison.hidden=!catalog;
       if(shape!==previousShape){
@@ -90,15 +90,16 @@ window.CabinBotCreator = (() => {
       <div class="bc-intro">
         <div class="bc-stage"><img class="bc-portrait" width="80" height="80" alt="Bot 外观预览"><button type="button" class="bc-view" hidden>看背面</button></div>
         <div class="bc-name">
-          <label for="newBotName">Bot 名字</label>
-          <input id="newBotName" name="name" type="text" maxlength="20" placeholder="给它起个名字" required>
+          <label for="newBotName">Bot 名字（选填）</label>
+          <input id="newBotName" name="name" type="text" maxlength="20" placeholder="留空使用外形名称">
         </div>
       </div>
       <fieldset><legend>外形 <span class="bc-current-shape"></span></legend><div class="bc-shapes"></div></fieldset>
       <fieldset><legend>颜色 <span class="bc-current-color"></span></legend><div class="bc-colors"></div></fieldset>
       <fieldset><legend>装饰和服装</legend><div class="bc-outfit-options"></div></fieldset>
-      <fieldset><legend>Bot 来源</legend>
-        <label><input type="radio" name="botSource" value="shared" checked> <span id="newBotSharedLabel"></span></label><br>
+      <fieldset><legend>放置方式</legend>
+        <label><input type="radio" name="botSource" value="local" checked> 放在我的小屋</label><br>
+        ${window.CabinCommunity?.enabled?'<label><input type="radio" name="botSource" value="shared"> 公开投稿</label><br>':''}
         <label><input type="radio" name="botSource" value="grok"> 导入 Grok Bot</label>
         <p class="bc-hint" id="newBotSourceHint"></p>
         <div id="newBotImport" hidden>
@@ -134,8 +135,7 @@ window.CabinBotCreator = (() => {
 
     if(config.avatar){
       form.setAttribute('aria-label','新增形象');
-      form.querySelector('label[for="newBotName"]').textContent='形象名称';
-      form.querySelector('#newBotName').placeholder='给形象起个名字';
+      form.querySelector('label[for="newBotName"]').textContent='形象名称（选填）';
       form.querySelector('#newBotSourceHint').closest('fieldset').hidden=true;
       form.querySelector('.bc-work').hidden=true;
       form.querySelector('.bc-cancel').textContent='返回我的形象';
@@ -151,7 +151,7 @@ window.CabinBotCreator = (() => {
     const shapeRow = form.querySelector('.bc-shapes');
     const colorRow = form.querySelector('.bc-colors');
     const externalFields = form.querySelector('.bc-external');
-    const hint = form.querySelector('.bc-hint');
+    const hint = form.querySelector('#newBotSkillHint');
     const error = form.querySelector('.bc-error');
     let sharedRequestId='';
 
@@ -221,14 +221,16 @@ window.CabinBotCreator = (() => {
 
     function updateSource(){
       const importing=field.botSource.value==='grok';
-      form.querySelector('#newBotSharedLabel').textContent=window.CabinCommunity?.enabled?'不导入，创建自己管理的 Bot':'不导入，创建本机 Bot';
+      const publish=field.botSource.value==='shared';
       form.querySelector('#newBotImport').hidden=!importing;
-      form.querySelector('#newBotSharedDetails').hidden=importing;
+      form.querySelector('#newBotSharedDetails').hidden=!publish;
       form.querySelector('.bc-work').hidden=importing;
       externalFields.hidden=importing||field.skill.value!=='external';
       for(const input of externalFields.querySelectorAll('input,textarea'))input.disabled=importing||field.skill.value!=='external';
-      form.querySelector('#newBotSourceHint').textContent=importing?'导入的链接或资料会保存在当前浏览器。':
-        window.CabinCommunity?.enabled?'创建后所有访问小屋的人都可以编辑同一份资料。':'当前为离线模式，Bot 只保存在此浏览器；连接共享服务后才能供他人编辑。';
+      const note=importing?'支持 Grok 链接或 JSON 文件。':publish?'投稿后，其他人可在名册里找到这位 Bot。':'';
+      const sourceHint=form.querySelector('#newBotSourceHint');
+      sourceHint.textContent=note;sourceHint.hidden=!note;
+      if(!config.avatar)form.querySelector('.bc-storage').textContent=publish?'公开投稿由创建者管理。':'Bot 保存在当前浏览器，下次打开小屋还在。';
     }
 
     form.addEventListener('change', ({target}) => {
@@ -250,7 +252,7 @@ window.CabinBotCreator = (() => {
       const submit=form.querySelector('#createBotSubmit');if(submit.disabled)return;
       submit.disabled=true;error.hidden=true;
       try {
-      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:field.shape.value,outfit:readOutfit()}]);
+      if(window.CabinModelLoader?.lazy)await CabinModelLoader.outfits([{shape:field.shape.value,outfit:readOutfit()}]);
       if(config.avatar){
         const result=await onSubmit({name:field.namedItem('name').value,shape:field.shape.value,color:field.color.value,outfit:readOutfit()});
         if(!result.ok)showError(error,result.error);
@@ -265,7 +267,8 @@ window.CabinBotCreator = (() => {
         const text=file?await file.text():form.querySelector('#newBotImportText').value;
         imported=await CabinBotPacket.unpack(text,field.namedItem('name').value);
       }
-      if(!importing&&!sharedRequestId){
+      const publish=field.botSource.value==='shared';
+      if(publish&&!sharedRequestId){
         sharedRequestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
       }
       const result = await onSubmit({
@@ -278,7 +281,7 @@ window.CabinBotCreator = (() => {
         job: external ? field.job.value.trim() || '外部助手' : '',
         instructions: external ? field.instructions.value.trim() : '',
         sharedInstructions:form.querySelector('#newBotSharedInstructions').value.trim(),
-        imported,sharedRequestId
+        imported,publish,sharedRequestId
       });
       if (!result.ok) showError(error,result.error);
       }catch(e){showError(error,e.message||'无法读取 Bot 资料。');}
@@ -310,7 +313,7 @@ window.CabinBotCreator = (() => {
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       const value=readOutfit();
-      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:bot.shape,outfit:value}]);
+      if(window.CabinModelLoader?.lazy)await CabinModelLoader.outfits([{shape:bot.shape,outfit:value}]);
       const result=onSubmit(value);
       if(!result.ok)showError(error,result.error);
     });
@@ -339,7 +342,7 @@ window.CabinBotCreator = (() => {
       event.preventDefault();const button=form.querySelector('[type=submit]');if(button.disabled)return;
       button.disabled=true;
       try{
-        if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:f.shape.value,outfit:controls.read()}]);
+        if(window.CabinModelLoader?.lazy)await CabinModelLoader.outfits([{shape:f.shape.value,outfit:controls.read()}]);
         const link=f.botLink.value.trim(),templateUrl=CabinBotCatalog.grokTemplateLink(link);
         const result=await onSubmit({name:f.namedItem('name').value,job:f.job.value,instructions:f.instructions.value,templateUrl,externalUrl:templateUrl?'':link,shape:f.shape.value,color:f.color.value,outfit:controls.read()});
         if(!result.ok)showError(form.querySelector('.bc-error'),result.error);
@@ -369,7 +372,7 @@ window.CabinBotCreator = (() => {
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       const changes={name:f.namedItem('name').value,shape:f.shape.value,color:f.color.value,outfit:controls.read()};
-      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([changes]);
+      if(window.CabinModelLoader?.lazy)await CabinModelLoader.outfits([changes]);
       if(bot.skill==='grok')changes.templateUrl=f.link.value;
       if(bot.skill==='external')changes.url=f.link.value;
       const result=onSubmit(changes);

@@ -57,8 +57,13 @@ window.CabinBotCatalog = (() => {
       outfit:normalizeOutfit(raw.outfit,shape), ...(grok ? {sourceId, templateUrl} : {})};
   }
 
+  function defaultName(shape) {
+    const label = shapes.find(item => item.value === shape)?.name;
+    return label ? label + ' Bot' : '小屋 Bot';
+  }
+
   function prepare(raw) {
-    const info = fields(raw);
+    const info = fields({...raw, name:text(raw?.name) || defaultName(raw?.shape)});
     if (info.error) return {ok:false, error:info.error};
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const id = 'guest-' + Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -73,7 +78,7 @@ window.CabinBotCatalog = (() => {
 
   async function prepareGrok(raw) {
     if (raw?.v !== 1) return {ok:false, error:'这个文件不是小屋支持的 Grok Bot 入屋资料。'};
-    const info = grokFields(raw);
+    const info = grokFields({...raw, name:text(raw.name) || 'Grok Bot'});
     if (info.error) return {ok:false, error:info.error};
     let source = ['name',info.name.toLowerCase(),info.job.toLowerCase()];
     if (info.templateUrl) source = ['template',info.templateUrl];
@@ -172,5 +177,5 @@ window.CabinBotCatalog = (() => {
       about:capability?.about ?? (grok?'从 Grok 带来的小屋伙伴。':'带着自己的工作来到小屋，点开链接就能去找它。')
     };
   }
-  return {shapes, colors, grokTemplateLink, prepare, prepareGrok, fromCommunity, all, save, update, remove, saveInstructions, roleOutfit, saveOutfit, definition};
+  return {shapes, colors, defaultName, grokTemplateLink, prepare, prepareGrok, fromCommunity, all, save, update, remove, saveInstructions, roleOutfit, saveOutfit, definition};
 })();

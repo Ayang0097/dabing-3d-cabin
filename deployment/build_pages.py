@@ -52,16 +52,6 @@ def bots_endpoint():
     return endpoint
 
 
-def live_endpoint():
-    endpoint = os.environ.get("CABIN_LIVE_API", "").strip()
-    if endpoint:
-        url = urlsplit(endpoint)
-        secure = url.scheme == "https" or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost"})
-        if not secure or not url.hostname or url.username or url.password or url.query or url.fragment or url.path != "/api/live":
-            raise ValueError("CABIN_LIVE_API must point to the hosted /api/live endpoint.")
-    return endpoint
-
-
 def build(output):
     output.mkdir(parents=True, exist_ok=True)
     classroom_version = asset_version(ROOT / "classroom" / "assets" / "room.css")
@@ -79,7 +69,9 @@ def build(output):
     html = re.sub(r'<script data-source-only>.*?</script>\s*', "", html, flags=re.S)
     html = html.replace('<title>大冰的小屋 · Bot 民谣现场</title>', '<title>3D 大冰的小屋 · Bot 民谣现场</title>')
     html = html.replace('href="http://127.0.0.1:8769/#classroom"', f'href="./classroom/?v={classroom_version}#classroom"')
-    html = html.replace(UPLOAD_LINK, f'href="./upload.html?v={upload_version}"', 1)
+    endpoint = bots_endpoint()
+    if endpoint:
+        html = html.replace(UPLOAD_LINK, f'href="./upload.html?v={upload_version}"', 1)
     for filename in LOCAL_SCRIPTS:
         html = html.replace(f'<script src="{filename}"></script>', "")
 
@@ -96,7 +88,7 @@ def build(output):
     html = html.replace("</head>", '<script src="site-config.js"></script>\n</head>', 1)
     (output / "index.html").write_text(html, encoding="utf-8")
 
-    config = json.dumps({"botsEndpoint": bots_endpoint(), "liveEndpoint": live_endpoint(), "lazyModels": True, "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb")})
+    config = json.dumps({"botsEndpoint": endpoint, "lazyModels": True, "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb")})
     (output / "site-config.js").write_text(f"window.CabinPublication = Object.freeze({config});\n", encoding="utf-8")
     copy2(ROOT / "house.css", output / "house.css")
     for filename in upload_assets:

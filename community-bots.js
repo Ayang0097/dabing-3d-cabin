@@ -5,14 +5,17 @@ window.CabinCommunity = (() => {
   const publicId = /^post-[a-f0-9]{32}$/;
   const ownKey='folkhouse-my-shared-bots-v1';
   const ownerPrefix='folkhouse-shared-owner-v1:';
-  let newest = [], featured = null, timer, polling = false;
+  let newest = [], featured = null;
 
-  function myBots(){
+  function savedSubmissions(){
     try{
       const saved=JSON.parse(localStorage.getItem(ownKey)||'[]');
-      if(!Array.isArray(saved))return [];
-      return saved.map(item=>newest.find(bot=>bot.id===item.id)||item).map(CabinBotCatalog.fromCommunity).filter(Boolean);
+      return Array.isArray(saved)?saved.filter(item=>item&&publicId.test(item.id)):[];
     }catch{return [];}
+  }
+
+  function myBots(){
+    return savedSubmissions().map(CabinBotCatalog.fromCommunity).filter(Boolean);
   }
 
   function rememberOwn(bot){
@@ -43,7 +46,7 @@ window.CabinCommunity = (() => {
     if(!CabinBotCatalog.fromCommunity(bot))throw new Error('共享服务返回的 Bot 资料无效。');
     newest=[bot,...newest.filter(item=>item.id!==bot.id)];
     if(featured?.id===bot.id)featured=bot;
-    sync();
+    await sync();
     return bot;
   }
 
@@ -77,39 +80,13 @@ window.CabinCommunity = (() => {
 
   let syncRevision=0;
   async function sync() {
-    const revision=++syncRevision,records=featured ? [featured, ...newest] : newest;
+    const revision=++syncRevision;
+    const free=Cabin.capacity-Cabin.bots.filter(bot=>!bot.community).length;
+    const ordered=featured?[featured,...newest.filter(bot=>bot.id!==featured.id)]:newest;
+    const records=ordered.slice(0,Math.max(free,featured?1:0));
     await window.CabinModelLoader?.outfits(records);
     if(revision!==syncRevision)return;
     Cabin.syncCommunityBots(records, featured?.id);
-  }
-
-  async function poll() {
-    clearTimeout(timer);
-    if (document.hidden || polling) return;
-    polling = true;
-    try {
-      let page = await request('');
-      const fresh = [...page.bots];
-      while (page.next && fresh.length < Cabin.capacity) {
-        page = await request('?before=' + page.next);
-        fresh.push(...page.bots);
-      }
-      newest = fresh.slice(0, Cabin.capacity);
-      if (featured) {
-        const id = featured.id;
-        const current = fresh.find(bot => bot.id === id) ??
-          (await request('/' + id).catch(() => null))?.bot;
-        if (featured?.id === id && current && (current.revision ?? 0) >= (featured.revision ?? 0)) {
-          featured = current;
-        }
-      }
-      sync();
-    } catch {
-      // Keep the in-room Bots available through a brief network failure.
-    } finally {
-      polling = false;
-      if (!document.hidden) timer = setTimeout(poll, publication ? 45_000 : 5_000);
-    }
   }
 
   async function visit(profile) {
@@ -188,12 +165,17 @@ window.CabinCommunity = (() => {
   }
 
   function init() {
-    if (!enabled) return;
-    try{const id=localStorage.getItem('folkhouse-player-avatar-v1');if(id&&publicId.test(id))Cabin.selectPlayerAvatar(id,false);}catch{}
-    window.addEventListener('hashchange', openPermalink);
-    document.addEventListener('visibilitychange', poll);
+    newest=savedSubmissions();
+    if(newest.length)sync().then(()=>{
+      try{
+        const id=localStorage.getItem('folkhouse-player-avatar-v1');
+        if(publicId.test(id))Cabin.selectPlayerAvatar(id,false);
+      }catch{}
+    });
+    if(!enabled)return;
+    // Public profiles are fetched when a visitor opens the catalogue or a Bot link.
+    window.addEventListener('hashchange',openPermalink);
     openPermalink();
-    poll();
   }
 
   return {enabled, init, mount, createShared, editShared, deleteShared, owns, myBots, refresh:sync};
