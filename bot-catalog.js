@@ -54,7 +54,7 @@ window.CabinBotCatalog = (() => {
       return {error:'请带上可复用的能力说明，或有效的 Grok Bot ID。'};
     const defaultJob = grok ? (templateUrl ? 'Grok 模板' : 'Grok 助手') : '外部助手';
     return {name, shape, color, skill, job:job || (role?.guest??role)?.job || defaultJob, url, instructions,
-      outfit:normalizeOutfit(raw.outfit), ...(grok ? {sourceId, templateUrl} : {})};
+      outfit:normalizeOutfit(raw.outfit,shape), ...(grok ? {sourceId, templateUrl} : {})};
   }
 
   function prepare(raw) {
@@ -89,7 +89,9 @@ window.CabinBotCatalog = (() => {
     const info = grokFields({name, job, instructions, shape, color, templateUrl, outfit}, {maxName:maxPublicName});
     if (info.error) return null;
     const introduction = typeof raw.introduction === 'string' ? raw.introduction : '';
-    return {...info, introduction, id:raw.id, createdAt:raw.createdAt, revision:raw.revision ?? 0, community:true};
+    let externalUrl='';
+    try{const link=new URL(raw.externalUrl);if(link.protocol==='https:'&&!link.username&&!link.password)externalUrl=link.href;}catch{}
+    return {...info, ...(externalUrl?{externalUrl}:{}), introduction, id:raw.id, createdAt:raw.createdAt, revision:raw.revision ?? 0, community:true, editable:raw.editable===true};
   }
 
   function all() {
@@ -115,6 +117,24 @@ window.CabinBotCatalog = (() => {
     localStorage.setItem(keyPrefix + record.id, JSON.stringify(record));
   }
 
+  function update(id, changes) {
+    if (!idFormat.test(id)) throw new Error('找不到这位伙伴。');
+    const saved = JSON.parse(localStorage.getItem(keyPrefix + id));
+    if (saved?.id !== id) throw new Error('只能修改保存在当前浏览器的 Bot。');
+    const info = fields({...saved,...changes}, {allowLegacyColor:true});
+    if (info.error) throw new Error(info.error);
+    const record = {...info,id,createdAt:saved.createdAt};
+    save(record);
+    return record;
+  }
+
+  function remove(id) {
+    if (!idFormat.test(id)) throw new Error('找不到这位伙伴。');
+    const saved = JSON.parse(localStorage.getItem(keyPrefix + id));
+    if (saved?.id !== id) throw new Error('只能删除保存在当前浏览器的 Bot。');
+    localStorage.removeItem(keyPrefix + id);
+  }
+
   function saveInstructions(id, instructions) {
     if (!idFormat.test(id)) throw new Error('找不到这位伙伴。');
     const record = JSON.parse(localStorage.getItem(keyPrefix + id));
@@ -125,7 +145,7 @@ window.CabinBotCatalog = (() => {
   }
 
   function roleOutfit(id) {
-    try { return normalizeOutfit(JSON.parse(localStorage.getItem(roleOutfitPrefix + id))); }
+    try { return normalizeOutfit(JSON.parse(localStorage.getItem(roleOutfitPrefix + id)),roles.find(role=>role.id===id)?.shape); }
     catch { return normalizeOutfit(); }
   }
 
@@ -152,5 +172,5 @@ window.CabinBotCatalog = (() => {
       about:capability?.about ?? (grok?'从 Grok 带来的小屋伙伴。':'带着自己的工作来到小屋，点开链接就能去找它。')
     };
   }
-  return {shapes, colors, grokTemplateLink, prepare, prepareGrok, fromCommunity, all, save, saveInstructions, roleOutfit, saveOutfit, definition};
+  return {shapes, colors, grokTemplateLink, prepare, prepareGrok, fromCommunity, all, save, update, remove, saveInstructions, roleOutfit, saveOutfit, definition};
 })();

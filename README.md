@@ -13,6 +13,8 @@
 
 ## 项目文件
 
+公网多人聊天使用同一服务提供网页和房间接口。交接用的压缩包与[公网部署说明](./多人联机/公网部署.md)在「多人联机」目录。更新源码后，在项目根目录运行 `python3 deployment/package_multiplayer.py` 可重新生成部署包。
+
 - `index.html`、`main.js` 和场景模块组成民谣小屋。
 - `classroom/` 提供且曼教室的公开 3D 展示。
 - `deployment/worker.mjs` 和 `deployment/drizzle/` 提供投稿接口和数据库结构。

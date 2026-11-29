@@ -1,11 +1,13 @@
 window.buildFolkRoom = function(scene) {
-  const {T,mat,canvas,group,box,ell,cylinder,stick,panel,rounded,seeded,batch}=HouseKit;
+  const {T,mat,canvas,group,mesh,box,ell,cylinder,stick,panel,rounded,seeded,batch}=HouseKit;
   const room=group(scene), roofAndFront=group(scene), rand=seeded(485), obstacles=[],seats=[],benches=[],doors=[],landmarks=[], wallNotes=[];
   const floorWidth=13.8,floorDepth=11.2,rugs=[],footprints=[],fixtures={};
+  const windowTime={value:0};
   const contact=(x,z,w,d,opacity)=>footprints.push({x,z,w,d,opacity});
   const surface=CabinSurfaces;
-  const timber=surface.wood(0xbca28f), dark=surface.wood(0x8c7769), wood=surface.wood(), oak=surface.wood(0xe4cbb4);
-  const plaster=surface.finish('limewash',0xf3f5f7), brass=mat(0xb3955c,{metalness:.68,roughness:.38});
+  // Reference: deep honey-brown timber framing against warm, aged plaster.
+  const timber=surface.wood(0xb78b68), dark=surface.wood(0x78543c), wood=surface.wood(0xd3ad88), oak=surface.wood(0xd5ad86);
+  const plaster=surface.finish('limewash',0xd9b996), brass=mat(0xb3955c,{metalness:.68,roughness:.38});
   const iron=mat(0x53534a,{metalness:.50,roughness:.59}), cream=mat(0xe9d8b6), teal=mat(0x496d63,{roughness:.40});
   function obstacle(x,z,w,d,cameraHeight,jumpTop){
     const footprint={x,z,w,d,cameraHeight,jumpTop};
@@ -71,6 +73,13 @@ window.buildFolkRoom = function(scene) {
     box(room,sign*6.84,.48,0,.12,.95,11.18,oak);
     box(room,sign*6.75,.99,0,.14,.11,11.18,timber);
     for(let z=-5.4;z<5.6;z+=.38)box(room,sign*6.76,.45,z,.055,.92,.027,dark);
+    // Framed recessed wainscot panels add the moulded depth visible in the
+    // timber-lined reference rather than leaving the lower wall as a flat slab.
+    for(let z=-5.21;z<5.4;z+=.38){
+      box(room,sign*6.754,.47,z,.022,.71,.305,surface.wood(0xa0846e));
+      for(const y of [.115,.825])box(room,sign*6.735,y,z,.026,.025,.32,timber);
+      for(const dz of [-.157,.157])box(room,sign*6.735,.47,z+dz,.026,.71,.018,timber);
+    }
     if(sign<0){
       const casement=group(room,-6.88,windowY,windowZ);
       casement.rotation.y=Math.PI/2;
@@ -84,9 +93,30 @@ window.buildFolkRoom = function(scene) {
       const pane=new T.MeshBasicMaterial({
         map:surface.texture('dali-window.webp',true,1,1,T.ClampToEdgeWrapping),fog:false,toneMapped:false
       });
+      pane.userData.windowTime=windowTime;
       pane.onBeforeCompile=shader=>{
+        shader.uniforms.windowTime=windowTime;
+        shader.fragmentShader='uniform float windowTime;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-          #include <map_fragment>
+          // Move only the sky; the Cangshan ridge and lake remain stationary.
+          float sky=smoothstep(.64,.78,vMapUv.y);
+          vec2 movingSky=vMapUv+vec2(.040*sin(windowTime*.18)*sky,0.0);
+          vec4 texelColor=texture2D(map,clamp(movingSky,vec2(.001),vec2(.999)));
+          diffuseColor*=texelColor;
+          // Two distant silhouettes cross the upper sky as a small loose flock.
+          float phase=mod(windowTime+4.0,34.0);
+          float birdX=-.08+phase*.058;
+          float birdY=.81+.012*sin(phase*.55);
+          float flock=0.0;
+          for(int i=0;i<2;i++){
+            float fi=float(i);
+            vec2 q=vMapUv-vec2(birdX-fi*.060,birdY-fi*.022);
+            float wings=.009-abs(q.x)*(.33+.19*sin(windowTime*7.0+fi));
+            float line=1.0-smoothstep(.0008,.0023,abs(q.y-wings));
+            float span=1.0-smoothstep(.019,.025,abs(q.x));
+            flock=max(flock,line*span);
+          }
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.045,.055),flock*.78);
           vec2 panePoint=vMapUv*2.0-1.0;
           float edge=max(abs(panePoint.x),abs(panePoint.y));
           float gray=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
@@ -114,13 +144,27 @@ window.buildFolkRoom = function(scene) {
     }
     for(let z of [-5.43,-2.03,1.58,5.38])box(room,sign*6.72,1.98,z,.24,3.99,.21,timber);
   }
+  // Warm iron-and-glass wall lanterns, matching the practical lights in the reference.
+  // They sit above the panelling and do not obstruct the walkable floor.
+  const lanternMetal=mat(0x3e3025,{metalness:.48,roughness:.52});
+  const lanternGlass=mat(0xffd79a,{emissive:0xffa94f,emissiveIntensity:.85,roughness:.45});
+  lanternGlass.userData.probeRadiance=5;
+  for(const [side,z] of [[-1,-3.55],[-1,-.05],[1,-3.45],[1,.03],[1,3.30]]){
+    const wall=group(room,side*6.72,2.63,z);wall.rotation.y=side<0?Math.PI/2:-Math.PI/2;
+    box(wall,0,0,-.008,.15,.38,.045,lanternMetal);
+    box(wall,0,-.01,.095,.14,.24,.13,lanternGlass).castShadow=false;
+    for(const x of [-.078,.078])box(wall,x,-.01,.16,.012,.265,.014,lanternMetal);
+    for(const y of [-.145,.125])box(wall,0,y,.16,.17,.015,.02,lanternMetal);
+    const cap=box(wall,0,.15,.09,.22,.045,.20,lanternMetal);cap.rotation.z=.04;
+    box(wall,0,-.165,.09,.19,.035,.18,lanternMetal);
+  }
   const ridge=4.89,eave=3.84;
   for(let side of [-1,1]){
     const roof=box(roofAndFront,side*3.48,(ridge+eave)/2+.052,-.05,7.04,.13,11.55,oak);roof.rotation.z=-side*Math.atan((ridge-eave)/6.96);
     // Separate boards continue underneath the exterior roof. A narrow shadow joint
     // and an offset butt joint break up the long grain between adjacent planks.
     const boards=31, width=6.98/boards;
-    const ceilingWoods=[0xd2ccc0,0xc7bfb3,0xd0c6b8,0xddd1c3].map(c=>surface.wood(c));
+    const ceilingWoods=[0xb78d6b,0xa67c5d,0xc39b79,0xcfaa84].map(c=>surface.wood(c));
     for(let j=0;j<boards;j++){
       const x=side*(j+.5)*width;let end=-5.72;
       while(end<5.70-.005){
@@ -178,42 +222,8 @@ window.buildFolkRoom = function(scene) {
   const hx=-2.57,hz=1.78;
   contact(hx,hz,2.17,2.19,.65);
   fixtures.hearthEmbers=[hx,.37,hz];
-  const hearth=group(room,hx,0,hz);
-  cylinder(hearth,0,.093,0,.76,.79,.177,surface.finish('hearth',0xbeb5a8),28);
-  const stones=[0xf4eee1,0xd0cbbb,0xe1d9cb,0xc9c8bd].map(c=>surface.finish('hearth',c));
-  const stoneCount=13;
-  for(let i=0;i<stoneCount;i++){
-    const a=i*2*Math.PI/stoneCount+.008,b=(i+1)*2*Math.PI/stoneCount-.008;
-    const outer=.77+.035*rand(),inner=.55+.022*rand(),h=.157+.028*rand();
-    const path=new T.Shape(), polar=(r,t)=>[r*Math.cos(t),r*Math.sin(t)];
-    path.moveTo(...polar(inner,a));path.lineTo(...polar(outer-.019,a));path.lineTo(...polar(outer,a+.035));
-    path.lineTo(...polar(outer+.012,(a+b)*.5));path.lineTo(...polar(outer,b-.032));
-    path.lineTo(...polar(outer-.025,b));path.lineTo(...polar(inner,b));path.lineTo(...polar(inner-.012,(a+b)*.5));path.closePath();
-    const geo=new T.ExtrudeGeometry(path,{depth:h,bevelEnabled:true,bevelSegments:2,steps:1,bevelThickness:.014,bevelSize:.010});
-    const block=new T.Mesh(geo,stones[i%stones.length]);block.position.y=.171;block.rotation.x=-Math.PI/2;
-    block.receiveShadow=block.castShadow=true;hearth.add(block);
-  }
-  cylinder(hearth,0,.274,0,.571,.56,.10,surface.finish('hearth',0x7b7970),32);
-  const char=surface.finish('hearth',0x635d55);
-  for(let k=0;k<24;k++){
-    const a=k*2.39,r=.075+rand()*.42;const coal=ell(hearth,Math.cos(a)*r,.332+rand()*.014,Math.sin(a)*r,.057+rand()*.044,.032+rand()*.040,.070,char);
-    coal.rotation.y=a;
-    if(k%4===0){const ember=ell(hearth,coal.position.x,.349,coal.position.z,.048,.008,.015,mat(0x7e3221,{emissive:0xac3214,emissiveIntensity:.49}));ember.rotation.y=a;}
-  }
-  const kettle=group(hearth,.015,.372,-.006);
-  const castIron=new T.MeshStandardMaterial({color:0x464440,metalness:.52,roughness:.52,
-    roughnessMap:surface.texture('hearth-rough.webp'),normalMap:surface.texture('hearth-normal.webp'),normalScale:new T.Vector2(.09,.09)});
-  const profile=[[.105,0],[.162,.012],[.202,.041],[.224,.113],[.231,.177],[.225,.239],[.206,.274],[.171,.298],[.136,.305],[.131,.316]];
-  const pot=new T.Mesh(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),48),castIron);
-  pot.castShadow=pot.receiveShadow=true;kettle.add(pot);
-  for(const [y,r] of [[.055,.210],[.274,.207],[.302,.146]]){
-    const lip=new T.Mesh(new T.TorusGeometry(r,.004,6,40),castIron);lip.rotation.x=Math.PI/2;lip.position.y=y;kettle.add(lip);
-  }
-  ell(kettle,0,.31,0,.147,.031,.147,castIron);ell(kettle,0,.358,0,.032,.024,.031,brass);
-  const handle=new T.Mesh(new T.TorusGeometry(.176,.013,8,32,Math.PI),castIron);kettle.add(handle);handle.position.y=.27;
-  for(const side of [-1,1])ell(kettle,side*.178,.269,0,.035,.032,.030,brass);
-  const spout=new T.CatmullRomCurve3([new T.Vector3(.179,.118,0),new T.Vector3(.228,.127,0),new T.Vector3(.267,.179,0),new T.Vector3(.296,.252,0),new T.Vector3(.331,.289,0)]);
-  kettle.add(new T.Mesh(new T.TubeGeometry(spout,15,.033,14,false),castIron));
+  // The textured Meshy hearth is added separately after room construction.
+  const kettle={position:{x:.015,z:-.006}};
   const hearthFootprint=obstacle(hx,hz,1.6,1.6,.831);
   const kettleX=hx+kettle.position.x,kettleZ=hz+kettle.position.z;
   // Keep the pathing footprint, but check the stone rim and kettle separately in a jump.
@@ -347,6 +357,46 @@ window.buildFolkRoom = function(scene) {
       const cupX=x+(d>w?cz:cx),cupZ=z+(d>w?-cx:cz);
       obstacle(cupX,cupZ,.094,.094,height+.089,height+.089);
     }
+    if(name==='书角茶案'){
+      // A small brass-and-linen lamp leaves the two cups and reading space clear.
+      const lantern=group(table,length*.36,height+.003,.035);lantern.name='书角茶案台灯';
+      const bronze=mat(0x9d7144,{metalness:.65,roughness:.43});
+      const shadeWeave=canvas(128,128,(ctx,w,h)=>{
+        ctx.fillStyle='#f5e5c9';ctx.fillRect(0,0,w,h);
+        for(let i=0;i<h;i+=3){ctx.fillStyle=i%6?'rgba(158,113,65,.07)':'rgba(255,255,245,.16)';ctx.fillRect(0,i,w,1);}
+        for(let i=0;i<w;i+=4){ctx.fillStyle='rgba(135,91,48,.045)';ctx.fillRect(i,0,1,h);}
+      });
+      const linenShade=new T.MeshStandardMaterial({color:0xe9c999,map:shadeWeave,roughness:.91,side:T.DoubleSide,
+        emissive:0xffb657,emissiveIntensity:.24});
+      const lit=mat(0xffe1ad,{emissive:0xffc779,emissiveIntensity:1.2,roughness:.75});
+      cylinder(lantern,0,.012,0,.075,.083,.024,bronze,32);
+      cylinder(lantern,0,.033,0,.046,.062,.019,bronze,32);
+      cylinder(lantern,0,.151,0,.008,.010,.226,bronze,16);
+      cylinder(lantern,0,.276,0,.027,.020,.023,bronze,20);
+      const shade=mesh(lantern,new T.CylinderGeometry(.069,.124,.136,40,1,true),linenShade,0,.289,0);
+      shade.castShadow=false;
+      const piping=mat(0xd3b184,{roughness:.9,emissive:0x674522,emissiveIntensity:.08});
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI*2/12;
+        const seam=new T.CatmullRomCurve3([
+          new T.Vector3(.123*Math.cos(a),.222,.123*Math.sin(a)),
+          new T.Vector3(.096*Math.cos(a),.290,.096*Math.sin(a)),
+          new T.Vector3(.070*Math.cos(a),.356,.070*Math.sin(a))]);
+        const stitch=mesh(lantern,new T.TubeGeometry(seam,8,.0015,5,false),piping,0,0,0);stitch.castShadow=false;
+      }
+      for(const y of [.222,.356]){
+        const ring=new T.Mesh(new T.TorusGeometry(y<.3?.123:.069,.0035,7,40),bronze);
+        ring.rotation.x=Math.PI/2;ring.position.y=y;lantern.add(ring);
+      }
+      ell(lantern,0,.235,0,.048,.029,.048,lit).castShadow=false;
+      ell(lantern,0,.365,0,.012,.013,.012,bronze);
+      cylinder(lantern,.054,.038,.018,.010,.010,.009,bronze,12);
+      table.updateWorldMatrix(true,false);
+      fixtures.teaLamp=table.localToWorld(new T.Vector3(length*.36,height+.235,.035)).toArray();
+      fixtures.teaLampTarget=table.localToWorld(new T.Vector3(length*.07,height+.025,0)).toArray();
+      const lampPos=table.localToWorld(new T.Vector3(length*.36,height+.18,.035));
+      obstacle(lampPos.x,lampPos.z,.17,.17,height+.37,height+.37);
+    }
     obstacle(x,z,w,d,height+.089,height);
     contact(x,z,w+.36,d+.36,.34);
   }
@@ -372,5 +422,5 @@ window.buildFolkRoom = function(scene) {
   surface.floorContacts([boards,...rugs],footprints,floorWidth,floorDepth);
   surface.dress(room);surface.dress(roofAndFront);for(const {door} of doors)surface.dress(door);
   batch(room);batch(roofAndFront);
-  return {seats,benches,obstacles,doors,landmarks,exhibits,portal,fixtures,listeningTables,listeningBench:chongqing.plan,plaque,wood,brass,teal,loftHide:[roofAndFront,...doors.map(d=>d.door)]};
+  return {seats,benches,obstacles,doors,landmarks,exhibits,portal,fixtures,updateWindow:time=>{windowTime.value=time;},listeningTables,listeningBench:chongqing.plan,plaque,wood,brass,teal,loftHide:[roofAndFront,...doors.map(d=>d.door)]};
 };

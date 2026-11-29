@@ -363,6 +363,26 @@ window.makeAcceptedRoom=function({room,obstacle,seats,landmarks,contact,fixtures
   exhibit('郑州','绿椅上方的彩色字旗',[2.01,2.50],[6.29,2.72,1.20],flagHits);
   landmarks.push({name:'点歌长桌',x:4.03,y:.82,z:1.50,action:'vocal'});
 
+  // A discreet ceiling rail with adjustable spot heads lights the dim garden corner.
+  const gardenRail=group(room,4.77,3.56,4.48);gardenRail.name='佛寺巷长条射灯';
+  const railMetal=mat(0x413a32,{metalness:.48,roughness:.62});
+  const glow=mat(0xffe1b3,{emissive:0xffc77b,emissiveIntensity:1.35,roughness:.65});
+  glow.userData.probeRadiance=6;
+  box(gardenRail,0,0,0,2.55,.055,.085,railMetal);
+  for(const x of [-1.12,1.12]){
+    box(gardenRail,x,.078,0,.040,.15,.040,railMetal);
+    cylinder(gardenRail,x,.154,0,.035,.035,.014,railMetal,16);
+  }
+  fixtures.gardenSpots=[];
+  const aim=[[3.10,1.70,5.20],[4.50,.85,4.75],[6.05,.80,4.50]];
+  for(const [i,x] of [-.94,0,.94].entries()){
+    const head=group(gardenRail,x,-.04,0);head.rotation.z=(i-1)*.13;
+    cylinder(head,0,-.075,0,.045,.068,.15,railMetal,24);
+    cylinder(head,0,-.153,0,.050,.050,.010,glow,24).castShadow=false;
+    const bracket=box(head,0,.003,0,.11,.025,.095,railMetal);bracket.castShadow=false;
+    const point=new T.Vector3(x,3.36,4.48);point.x+=4.77;
+    fixtures.gardenSpots.push({position:point.toArray(),target:aim[i]});
+  }
   // The garden exhibit shares the east wall panelling and has its own listening stool.
   for(let i=0;i<14;i++)box(room,5.61,.033,3.72+i*.127,2.30,.052,.123,i%3===1?oak:wood);
   for(const z of [-.13,0,.13])box(room,6.17,.80,4.48+z,.47,.058,.127,z?tableFrame:oldOak);

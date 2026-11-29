@@ -68,7 +68,61 @@ window.CabinBotDIY = (() => {
       stick(parent,[support.x+side*.039,.078,.028],[cup.position.x+side*.056,cup.position.y,.052],.022,gold);
     }
   }
-  function plaque(parent,body,labelText) {
+  function carvedSign(parent,body,style){
+    const fish=style==='fishTag',pick=style==='pickTag';
+    const w=pick?.39:.46,h=pick?.33:.225;
+    const shape=new T.Shape();
+    if(fish){
+      shape.moveTo(-.30,.15);shape.quadraticCurveTo(.15,.60,.48,.01);
+      shape.quadraticCurveTo(.18,-.55,-.30,-.13);shape.lineTo(-.49,-.34);
+      shape.lineTo(-.46,.35);
+    }else if(pick){
+      shape.moveTo(0,-.49);shape.bezierCurveTo(-.15,-.41,-.53,.08,-.46,.30);
+      shape.bezierCurveTo(-.38,.55,.38,.55,.46,.30);shape.bezierCurveTo(.53,.08,.16,-.41,0,-.49);
+    }else{
+      shape.moveTo(-.48,.39);shape.lineTo(.25,.39);shape.lineTo(.5,0);
+      shape.lineTo(.25,-.39);shape.lineTo(-.48,-.39);
+    }
+    shape.closePath();
+    const label=canvas(512,320,(c,W,H)=>{
+      c.fillStyle=fish?'#d4ad7d':pick?'#97563d':'#c28d5b';c.fillRect(0,0,W,H);
+      for(let i=0;i<31;i++){
+        const y=i*11;c.beginPath();c.moveTo(0,y);c.bezierCurveTo(180,y-14*Math.sin(i),335,y+10,W,y-4);
+        c.strokeStyle=i%2?'#48281122':'#ffdfa336';c.lineWidth=2;c.stroke();
+      }
+      c.fillStyle=pick?'#fff1cd':'#492f24';c.textAlign='center';c.textBaseline='middle';
+      c.font='bold '+(pick?75:86)+'px "PingFang SC",sans-serif';
+      c.fillText(fish?'摸鱼中':pick?'点首歌':'去露营',fish?W*.54:pick?W*.5:W*.43,H*(pick?.43:.51),W*(fish?.48:.57));
+      if(fish){c.beginPath();c.arc(W*.84,H*.43,8,0,2*Math.PI);c.fill();}
+      if(pick){c.font='bold 46px serif';c.fillText('♪',W*.5,H*.69);}
+      if(!fish&&!pick){
+        c.beginPath();c.moveTo(372,180);c.lineTo(397,127);c.lineTo(429,180);c.closePath();c.fill();
+      }
+    });
+    const x=.04,y=body.bounds.min.y*.47,z=body.front(x,y);
+    const tag=group(parent,x,y,z+(body.wardrobeStyle&&body.wardrobeStyle!=='none'?.085:.038));
+    tag.rotation.set(.36,-.04,fish?-.09:.05);
+    const board=new T.ExtrudeGeometry(shape,{depth:.024,bevelEnabled:false,curveSegments:32});
+    board.scale(w,h,1);mesh(tag,board,mat(0x814f31),0,0,0);
+    const front=new T.ShapeGeometry(shape,32),uv=front.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)+.5,uv.getY(i)+.5);
+    front.scale(w,h,1);
+    const inset=mesh(tag,front,new T.MeshStandardMaterial({map:label,roughness:.86}),0,0,.026);
+    inset.receiveShadow=false;
+    // Continue the cord behind the shell from one shoulder to the other.
+    const clearance=body.wardrobeStyle&&body.wardrobeStyle!=='none'?.060:.014;
+    const shoulder=a=>{const p=body.surface(a,-.13,Vec());return p.addScaledVector(p.clone().normalize(),clearance);};
+    const back=Array.from({length:41},(_,i)=>shoulder(.77+(2*Math.PI-1.54)*i/40).toArray());
+    tube(parent,back,.006,leather);
+    for(const side of [-1,1]){
+      const a=shoulder(side*.77);
+      const b=tag.localToWorld(Vec(side*w*.20,h*.24,.03));
+      tube(parent,[a.toArray(),[(a.x+b.x)*.5,(a.y+b.y)*.5+.025,Math.max(a.z,b.z)+.012],b.toArray()],.006,leather);
+      ell(tag,side*w*.20,h*.24,.029,.009,.009,.005,gold);
+    }
+  }
+  function plaque(parent,body,labelText,style) {
+    if(Object.hasOwn(CabinOutfit.commonAccessories.sign,style))return carvedSign(parent,body,style);
     const label=canvas(512,300,(ctx,w,h)=>{
       const shade=ctx.createLinearGradient(0,0,w,h);
       shade.addColorStop(0,'#cda473');shade.addColorStop(1,'#9c6744');
@@ -359,6 +413,41 @@ window.CabinBotDIY = (() => {
     rounded(housing,.013,-.315,.084,.085,.041,.012,.010,mat(0xd2ac7c)).rotation.z=-.16;
     caseStrap(parent,body,housing);
   }
+  function littleBackpack(parent,body){
+    // The attachment sits against the rear surface; dimensions follow the body width.
+    const width=body.bounds.max.x-body.bounds.min.x;
+    const s=Math.min(1.1,Math.max(.75,width/1.15));
+    const center=body.surface(Math.PI,-.08,Vec());
+    const bag=group(parent,center.x,center.y,center.z-.045);bag.scale.setScalar(s);
+    const canvasTan=mat(0xa96f48,{roughness:.86}),edge=mat(0x74452e,{roughness:.82});
+    const pocket=mat(0xc18a5d,{roughness:.8}),cream=mat(0xe8cba0,{roughness:.8});
+    rounded(bag,0,0,-.065,.34,.37,.16,.065,canvasTan);
+    rounded(bag,0,-.075,-.154,.25,.15,.035,.035,pocket);
+    rounded(bag,0,.115,-.153,.30,.10,.035,.035,edge);
+    rounded(bag,0,.09,-.177,.052,.085,.018,.009,cream);
+    ell(bag,0,.09,-.191,.014,.014,.008,gold);
+    tube(bag,[[-.09,.20,-.05],[-.075,.255,-.055],[.075,.255,-.055],[.09,.20,-.05]],.012,edge);
+    for(const side of [-1,1]){
+      tube(bag,[[side*.125,.16,-.01],[side*.18,.04,.025],[side*.15,-.16,-.015]],.017,edge);
+      for(let i=0;i<5;i++)ell(bag,side*(.075+i*.018),-.105,-.174,.004,.004,.003,cream);
+    }
+  }
+  function littleWings(parent,body){
+    const width=body.bounds.max.x-body.bounds.min.x;
+    const s=Math.min(1.1,Math.max(.75,width/1.15));
+    const center=body.surface(Math.PI,.05,Vec());
+    const wings=group(parent,center.x,center.y,center.z-.025);wings.scale.setScalar(s);
+    const ivory=mat(0xf4e8d2,{roughness:.78}),shadow=mat(0xd8c9b1,{roughness:.87});
+    for(const side of [-1,1]){
+      const root=group(wings,side*.17,0,0);root.rotation.z=side*.12;
+      const base=ell(root,side*.08,.015,-.025,.17,.12,.045,shadow);base.rotation.z=side*.38;
+      for(let i=0;i<4;i++){
+        const feather=ell(root,side*(.09+i*.043),.06-i*.045,-.058,.09-i*.008,.047,.022,ivory);
+        feather.rotation.z=side*(.42+i*.18);
+      }
+      ell(root,0,0,-.07,.037,.045,.025,ivory);
+    }
+  }
   function lantern(parent,body) {
     const grip=body.surface(-1.01,.09,Vec());
     const light=group(parent,grip.x-.153,grip.y-.251,grip.z+.105);
@@ -419,5 +508,5 @@ window.CabinBotDIY = (() => {
     });
   }
 
-  return {headwear,plaque,guitarCase,lantern,fireflies,expression};
+  return {headwear,plaque,guitarCase,littleBackpack,littleWings,lantern,fireflies,expression};
   })();

@@ -12,12 +12,30 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DEPLOYMENT = ROOT / "deployment"
-LOCAL_SCRIPTS = {"bot-creator.js", "grok-exchange.js"}
+LOCAL_SCRIPTS = {"grok-exchange.js"}
 UPLOAD_LINK = 'href="https://ayang0097.github.io/dabing-3d-cabin/upload.html" target="_blank" rel="noopener"'
-UPLOAD_SHARED_SCRIPTS = (
-    "vendor/three.min.js", "kit.js", "bot-shapes.js", "bot-diy.js", "bot-outfit.js",
-    "bot-accessories.js", "bot-packet.js",
-)
+UPLOAD_SHARED_SCRIPTS = ("vendor/three.min.js", "kit.js", "bot-shapes.js", "bot-diy.js", "bot-outfit.js", "bot-face-profiles.js", "bot-expressions.js", "bot-drop-tailoring.js", "bot-drop-collection.js", "vendor/GLTFLoader-global.js", "bot-models.js", "bot-fitted.js", "bot-shared-wear.js", "bot-hat-fit.js", "bot-wings.js", "bot-accessories.js", "bot-packet.js")
+UPLOAD_ASSETS = ("bot-api.js", "public-upload.js", "owner-bots.js", "upload.css", "upload-scene.webp")
+SITE_DIRECTORIES = ("audio", "textures", "exhibit-images", "classroom", "bot-models")
+
+
+def copy_scene_script(filename, target):
+    source = ROOT / filename
+    parts = DEPLOYMENT / "asset-parts" / filename
+    if source.is_file() or not parts.is_dir():
+        copy2(source, target)
+        return asset_version(target)
+
+    # Reassemble the GitHub handoff's large scene data only inside the build output.
+    digest = sha256()
+    with target.open("wb") as output:
+        for part in sorted(parts.glob("*.part")):
+            block = part.read_bytes()
+            output.write(block)
+            digest.update(block)
+    if digest.hexdigest() != (parts / "sha256.txt").read_text().strip():
+        raise ValueError(f"{filename} 分片不完整，请检查部署包中的 deployment/asset-parts")
+    return digest.hexdigest()[:12]
 
 
 def asset_version(path):
@@ -39,7 +57,7 @@ def build(output):
     classroom_version = asset_version(ROOT / "classroom" / "assets" / "room.css")
     upload_assets = {
         filename: asset_version(DEPLOYMENT / filename)
-        for filename in ("bot-api.js", "public-upload.js", "owner-bots.js", "upload.css", "upload-scene.webp")
+        for filename in UPLOAD_ASSETS
     }
     upload_dependencies = {filename: asset_version(ROOT / filename) for filename in UPLOAD_SHARED_SCRIPTS}
     upload_page = DEPLOYMENT / "upload.html"
@@ -58,9 +76,8 @@ def build(output):
     for filename in re.findall(r'<script src="([^"]+)"', html):
         target = output / filename
         target.parent.mkdir(parents=True, exist_ok=True)
-        source = ROOT / filename
-        copy2(source, target)
-        html = html.replace(f'src="{filename}"', f'src="{filename}?v={asset_version(source)}"')
+        version = copy_scene_script(filename, target)
+        html = html.replace(f'src="{filename}"', f'src="{filename}?v={version}"')
     html = html.replace('href="house.css"', f'href="house.css?v={css_version}"')
     html = html.replace("</head>", '<script src="site-config.js"></script>\n</head>', 1)
     (output / "index.html").write_text(html, encoding="utf-8")
@@ -76,7 +93,7 @@ def build(output):
         for asset, version in upload_versions.items():
             page = page.replace(f'="{asset}"', f'="{asset}?v={version}"')
         (output / filename).write_text(page, encoding="utf-8")
-    for directory in ("audio", "textures", "exhibit-images", "classroom"):
+    for directory in SITE_DIRECTORIES:
         copytree(ROOT / directory, output / directory, dirs_exist_ok=True, ignore=ignore_patterns(".DS_Store"))
     classroom_index = output / "classroom" / "index.html"
     classroom_html = classroom_index.read_text(encoding="utf-8")

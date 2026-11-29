@@ -243,7 +243,7 @@ window.CabinCharacters = (() => {
       },
       benchMix:0,benchLimit:Infinity,seatedHeightScale:1,
       seat:null,seatMotion:null,hold:null,walk:null,sitMix:0,stride:0,hasCup:false};
-    const outfit=accessories.normalize(d.outfit);
+    const outfit=accessories.normalize(d.outfit,d.shape);
     dress(bot,outfit,accessories.build(d.shape,body,outfit,d.name));
     return bot;
   }
@@ -295,10 +295,11 @@ window.CabinCharacters = (() => {
     b.accessoryModel?.removeFromParent();
     b.accessoryModel=accessoryModel;b.outfit=outfit;
     b.eyeExpression=accessoryModel.getObjectByName('eyes');
+    b.body.shell.visible=!accessoryModel.userData.wholeLook;
     b.eyesCovered=accessories.obscuresEyes(outfit.glasses);
     b.fireflies=accessoryModel.getObjectByName('effect');
     b.lantern=accessoryModel.getObjectByName('carry');
-    accessories.poseEyes(b.eyes,b.eyeExpression,outfit.eyes,0,0,b.eyesCovered);
+    accessories.poseEyes(b.eyes,b.eyeExpression,outfit.eyes,0,0,b.eyesCovered,b.accessoryModel);
     if(accessoryModel.children.length)b.frame.add(accessoryModel);
     b.outfitHeight=b.height+extraY;
     updateVisualHeight(b);
@@ -351,10 +352,16 @@ window.CabinCharacters = (() => {
     const blinkPhase=(t+b.phase*1.7)%4.8, blink=Math.max(0,1-Math.abs(blinkPhase-.105)/.105);
     const blinkEase=blink*blink*(3-2*blink);
     const wink=b.outfit.eyes==='wink'?1-T.MathUtils.smoothstep(Math.abs(blinkPhase-.16),.01,.16):0;
-    accessories.poseEyes(b.eyes,b.eyeExpression,b.outfit.eyes,blinkEase,wink,b.eyesCovered);
+    accessories.poseEyes(b.eyes,b.eyeExpression,b.outfit.eyes,blinkEase,wink,b.eyesCovered,b.accessoryModel);
     if(b.fireflies){
       b.fireflies.rotation.y=Math.sin(t*.65+b.phase)*.23;
       b.fireflies.position.y=Math.sin(t*1.7+b.phase)*.041;
+      for(const particle of b.fireflies.children){
+        if(particle.userData.effectBaseY===undefined)continue;
+        const phase=particle.userData.effectPhase+b.phase;
+        particle.position.y=particle.userData.effectBaseY+.055*Math.sin(t*1.8+phase);
+        particle.rotation.z=.25*Math.sin(t*1.3+phase);
+      }
     }
     if(b.lantern)b.lantern.visible=!(b.hasCup||guitarCue||kitCue||beating||serving);
     if(b.props.voice){

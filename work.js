@@ -1,4 +1,4 @@
-(() => {
+window.CabinOutfitModelsReady.then(() => {
   const H=window.Cabin;if(!H)return;const $=id=>document.getElementById(id);
   const publicSite=Boolean(window.CabinPublication);
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -368,6 +368,7 @@
   ]);
   function readyRole(bot){
     const id=bot.skill||bot.id,name=esc(bot.name),fields=draft(bot.id);
+    if(bot.remote)return '<p>'+name+'是一位在线玩家。走近后可以邀请碰杯。</p>';
     if(id==='grok'){
       const original=bot.sourceId?CabinGrokTransfer.promptLink('请继续你的工作。先告诉我可以提供什么材料。',bot.sourceId):'';
       const notes=bot.instructions?'<details class="exchange-alternate"><summary>查看带来的工作指令</summary><p class="grok-imported-instructions">'+esc(bot.instructions)+'</p></details>':'';
@@ -378,7 +379,7 @@
         :bot.instructions?'这位伙伴带来了自己的工作指令，可以展开查看。'
         :'在原 Grok Bot 里与这位伙伴对话。';
       return '<p>'+intro+'</p>'+
-        (original?'<a class="act" href="'+esc(original)+'">打开原 Grok Bot ↗</a>':'')+notes;
+        (bot.externalUrl?'<a class="act" href="'+esc(bot.externalUrl)+'" target="_blank" rel="noopener noreferrer">打开 Bot ↗</a>':original?'<a class="act" href="'+esc(original)+'">打开原 Grok Bot ↗</a>':'')+notes;
     }
     if(id==='external'){
       let url;
@@ -454,17 +455,31 @@
       let work=body.querySelector('.bot-work');
       const revision=String(b.revision??0);
       if(!work||work.dataset.botId!==id||work.dataset.revision!==revision){
-        const outfit=b.community||publicSite?'':'<button type="button" class="quiet bot-change-outfit" data-act="outfit">换装</button>';
+        const outfit=b.community?(b.editable&&CabinCommunity.owns(b.id)?'<button type="button" class="quiet bot-change-outfit" data-act="editShared">编辑我的 Bot</button><button type="button" class="quiet" data-act="deleteShared">删除我的 Bot</button>':''):'<button type="button" class="quiet bot-change-outfit" data-act="outfit">换装</button>';
+        const own=!b.community&&CabinBotCatalog.all().some(record=>record.id===b.id);
+        const manage=own?'<button type="button" class="quiet" data-act="editLocal">编辑我的 Bot</button><button type="button" class="quiet" data-act="deleteLocal">删除我的 Bot</button>':'';
         body.innerHTML=`<div class="bot-card">
           <div class="bot-intro">
             <div class="bot-card-preview"><img class="portrait" alt=""></div>
             <div class="bot-bio"></div>
           </div>
+          <section class="bot-social" aria-label="互动动作">
+            <h3>一起玩</h3>
+            <div class="bot-social-actions">
+              <button type="button" class="quiet" data-interaction="snowball">扔雪球</button>
+              <button type="button" class="quiet" data-interaction="fly">飞起来</button>
+              <button type="button" class="quiet" data-interaction="sit">坐下</button>
+              <button type="button" class="quiet" data-interaction="roll">快速滚动</button>
+              <button type="button" class="quiet" data-interaction="invite">邀请碰杯</button>
+            </div>
+            <p class="bot-social-note">向在线玩家发送碰杯邀请，等待对方接受。</p>
+          </section>
           <div class="bot-work"></div>
           <section class="grok-transfer"></section>
           <footer class="bot-card-actions">
             <button type="button" class="quiet" data-go="${esc(b.id)}">走到它身边 <span aria-hidden="true">↗</span></button>
             ${outfit}
+            ${manage}
             <button type="button" class="bot-card-roster" data-act="roster">全部伙伴</button>
           </footer>
         </div>`;
@@ -483,7 +498,7 @@
       const community=CabinCommunity.enabled?'<button class="quiet" data-act="community">投稿名册</button>':'';
       const createLabel=CabinCommunity.enabled?'本机新增 Bot':'新增 Bot';
       const exchangeLabel=CabinCommunity.enabled?'Grok 双向迁移 ↔':'导入 Grok Bot';
-      const localActions=publicSite?'':'<button class="act" data-act="createBot">＋ '+createLabel+'</button><button class="quiet" data-act="exchange">'+exchangeLabel+'</button>';
+      const localActions='<button class="act" data-act="createBot">＋ '+createLabel+'</button>'+(publicSite?'':'<button class="quiet" data-act="exchange">'+exchangeLabel+'</button>');
       const actions=localActions+community;
       body.innerHTML=(actions?'<div class="grok-actions roster-actions">'+actions+'</div>':'')+H.bots.map(b=>'<button class="roster-row" data-bot="'+esc(b.id)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(b.shape,b.color,b.outfit,b.name))+'" alt=""><span class="row-main"><b>'+esc(b.name)+' · '+esc(b.job)+'</b><small data-status="'+esc(b.id)+'">'+esc(b.status)+'</small></span><em>↗</em></button>').join('');
       if(H.waitingGuests.length){
@@ -493,6 +508,19 @@
           '<button class="roster-row" data-admit="'+esc(b.id)+'"><span class="row-main"><b>'+esc(b.name)+'</b><small>'+esc(b.job)+'</small></span><em>换入场内 ↗</em></button>').join('');
         body.append(waiting);
       }
+    }
+    else if(which==='avatar'){
+      title('选择你的外观','我的形象');
+      const records=H.playerAppearances(),legacy=[...CabinBotCatalog.all(),...CabinCommunity.myBots()],active=H.playerAvatar();
+      const row=(id,name,shape,color,outfit)=>'<button type="button" class="roster-row" data-avatar="'+esc(id)+'" aria-pressed="'+(id===active)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(shape,color,outfit,name))+'" alt=""><span class="row-main"><b>'+esc(name)+'</b><small>'+(id===active?'当前形象':'点击切换')+'</small></span><em>'+(id===active?'✓':'↗')+'</em></button>';
+      body.innerHTML='<p>选择你在小屋里的形象。形象独立保存在当前浏览器，不会新增 Bot。</p>'+row('default','黑色圆球','orb',CabinBotArt.palette.black,{})+
+        records.map(b=>'<div>'+row(b.id,b.name,b.shape,b.color,b.outfit)+'<button type="button" class="quiet" data-delete-avatar="'+esc(b.id)+'">删除形象</button></div>').join('')+
+        '<div class="grok-actions roster-actions"><button type="button" class="act" data-act="createAvatar">＋ 新增形象</button></div>'+
+        (legacy.length?'<details class="exchange-alternate"><summary>从已有 Bot 复制外观</summary><p>复制后可独立使用，不会修改原 Bot。</p>'+legacy.map(b=>'<button type="button" class="roster-row" data-copy-avatar="'+esc(b.id)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(b.shape,b.color,b.outfit,b.name))+'" alt=""><span class="row-main"><b>'+esc(b.name)+'</b><small>'+(b.id===active?'当前旧版形象 · 点击复制':'复制为我的形象')+'</small></span><em>＋</em></button>').join('')+'</details>':'');
+    }
+    else if(which==='avatarCreator'){
+      title('只属于你的外观','新增形象');
+      CabinBotCreator.mount(body,raw=>{const result=H.createPlayerAppearance(raw);if(result.ok){H.open('avatar');H.toast('形象已保存，点击即可切换');}return result;},()=>H.open('avatar'),{avatar:true});
     }
     else if(which==='community'){
       title('小屋投稿','投稿名册');
@@ -505,18 +533,54 @@
     }
     else if(which==='creator'){
       title(CabinCommunity.enabled?'仅自己可见':'在店伙伴','新增 Bot');
-      CabinBotCreator.mount(body,raw=>{
+      CabinBotCreator.mount(body,async raw=>{
+        if(raw.imported){
+          const profile={...raw.imported,name:raw.name,shape:raw.shape,color:raw.color,outfit:raw.outfit};
+          const response=await H.importGrok(profile);
+          if(response.ok){if(response.bot)H.open('bot',response.bot.id);else H.open('roster');H.toast((response.bot?.name||response.record.name)+'已导入');}
+          return response;
+        }
+        if(CabinCommunity.enabled){
+          const role=CabinCharacters.roles.find(item=>item.id===raw.skill);
+          const job=raw.skill==='external'?(raw.job||'外部助手'):(role?.guest??role)?.job;
+          const instructions=[raw.sharedInstructions,raw.instructions,raw.url?'Bot 网址：'+raw.url:''].filter(Boolean).join('\n\n')||'这是一位来到小屋的 Bot。';
+          try{
+            const bot=await CabinCommunity.createShared({name:raw.name,job,instructions,externalUrl:raw.url||'',shape:raw.shape,color:raw.color,outfit:raw.outfit},raw.sharedRequestId);
+            if(H.byId(bot.id))H.open('bot',bot.id);else H.open('community');
+            H.toast(bot.name+'已创建，仅创建者可以编辑');return {ok:true};
+          }catch(error){return {ok:false,error:error.message};}
+        }
         const response=H.createBot(raw);
-        if(response.ok){H.open('bot',response.bot.id);H.toast(response.bot.name+'已加入小屋');}
+        if(response.ok){H.open('bot',response.bot.id);H.toast(response.bot.name+'已保存在当前浏览器');}
         return response;
       },()=>H.open('roster'));
+    }
+    else if(which==='editShared'){
+      const b=H.byId(id);if(!b?.community||!b.editable||!CabinCommunity.owns(id))return;
+      title('仅创建者可编辑',b.name);
+      CabinBotCreator.mountSharedEdit(body,b,async packet=>{
+        try{
+          const updated=await CabinCommunity.editShared(b,packet);
+          if(H.byId(updated.id))H.open('bot',updated.id);else H.open('community');
+          H.toast('已保存共享修改');return {ok:true};
+        }catch(error){return {ok:false,error:error.message};}
+      },()=>H.open('bot',id));
+    }
+    else if(which==='editLocal'){
+      const b=H.byId(id);if(!b||b.community||!CabinBotCatalog.all().some(record=>record.id===id))return;
+      title('保存在当前浏览器',b.name);
+      CabinBotCreator.mountLocalEdit(body,b,changes=>{
+        const result=H.editLocalBot(id,changes);
+        if(result.ok){H.open('bot',id);H.toast(result.notice||'已保存修改');}
+        return result;
+      },()=>H.open('bot',id));
     }
     else if(which==='outfit'){
       const b=H.byId(id);if(!b)return;
       title('在店伙伴  /  '+b.name,'换装');
       CabinBotCreator.mountOutfit(body,b,raw=>{
         const response=H.setBotOutfit(id,raw);
-        if(response.ok){H.open('bot',id);H.toast('已保存装饰');}
+        if(response.ok){H.open('bot',id);H.toast(response.notice||'已保存装饰');}
         return response;
       },()=>H.open('bot',id));
     }
@@ -524,7 +588,7 @@
     else if(which==='journal'){title('随身携带','口袋手记');body.innerHTML=journal.length?'<p>已收下 '+journal.length+' 页。</p><button class="act" data-act="download">导出全部手记 ↓</button>'+journal.map((n,i)=>'<div class="note"><b>'+esc(n.title)+'</b><br>'+esc(n.text)+'</div><button class="quiet" data-copy-note="'+i+'">复制这一页</button>').join(''):'<p>口袋里还没有手记。找阿笺写张明信片，或让拾音挑一段原话，再点「放进口袋手记」。</p><button class="act" data-bot="letter">去找阿笺 ↗</button>';}
     else if(which==='origins'){title('小屋物件导览','取材手记');body.innerHTML=originsPanel();}
     else if(which==='exhibit'){renderExhibit(id);}
-    else{title('屋内指引','怎么逛小屋');body.innerHTML='<p><b>操控你的黑色圆球</b><br>点地板走过去，或用 <span class="key">W A S D</span> 移动。按 <span class="key">空格</span> 跳跃，按住移动键可以跳过桌椅。拖动画面转动跟随视角，滚轮调整远近。点「全屋」看固定全景。</p><p><b>坐下和找人</b><br>点空坐垫坐下，点「起身」离座。点机器人或打开「找 Bot」可以委托工作。桌上的灯、墙上的字旗和舞台上的乐器也可以点击。按 <span class="key">Esc</span> 收起面板、停止行走或离座。</p><p><b>听演出</b><br>找'+esc(H.byId('vocal').name)+'点歌。点阿弦听吉他，点阿拍听架子鼓。右上角随时可以静音。</p><p class="hint">本场为离线演示。角色按本地规则工作，明信片和手记存于当前浏览器。</p><button class="quiet" data-act="exit">走回门口 ↗</button>';}
+    else{title('屋内指引','怎么逛小屋');body.innerHTML='<p><b>操控你的 Bot</b><br>点「我的形象」选择黑色圆球或自己保存的形象。点地板走过去，或用 <span class="key">W A S D</span> 移动。按 <span class="key">空格</span> 跳跃，拖动画面转动跟随视角，滚轮调整远近。点「全屋」看固定全景。</p><p><b>坐下和找人</b><br>点空坐垫坐下，点「起身」离座。点机器人或打开「找 Bot」可以委托工作。按 <span class="key">Esc</span> 收起面板、停止行走或离座。</p><p><b>听演出</b><br>找'+esc(H.byId('vocal').name)+'点歌。点阿弦听吉他，点阿拍听架子鼓。右上角随时可以静音。</p><p class="hint">角色和手记保存在当前浏览器。</p><button class="quiet" data-act="exit">走回门口 ↗</button>';}
     const grid=$('liveSeats');if(grid)updateSeatGrid(grid);
   }
   const rhymeBook=[
@@ -561,11 +625,33 @@
   body.addEventListener('input',e=>{const id=e.target.id,v=e.target.value;if(['transcript','letterTo','letterFrom','letterLine','rhymeLine'].includes(id))draft(H.selected())[id]=v;if(id==='tempo'){tempo=Number(v);$('tempoVal').textContent=v;}});
   body.addEventListener('change',e=>{if(e.target.id==='town'){draft(H.selected()).town=Number(e.target.value);townCard();}});
   function handleAction(e){const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+    if(d.interaction){H.interactWithBot(H.selected(),d.interaction);return;}
+    if(d.avatar){const result=H.selectPlayerAvatar(d.avatar);if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);return;}
+    if(d.copyAvatar){const source=[...CabinBotCatalog.all(),...CabinCommunity.myBots()].find(item=>item.id===d.copyAvatar);if(!source){H.toast('找不到原 Bot');return;}const result=H.createPlayerAppearance({...source,name:source.name.slice(0,20)});if(result.ok){H.open('avatar');H.toast('已复制为独立形象');}else H.toast(result.error);return;}
+    if(d.deleteAvatar){if(window.confirm('确定删除这个形象吗？不会删除任何 Bot。')){const result=H.deletePlayerAppearance(d.deleteAvatar);if(result.ok){H.open('avatar');H.toast('形象已删除');}else H.toast(result.error);}return;}
+    if(d.act==='createAvatar'){H.open('avatarCreator');return;}
     if(d.exhibit){H.visitExhibit(d.exhibit);return;}
     if(d.story){H.open('exhibit',d.story);return;}
     if(d.act==='exhibits'){H.open('origins');return;}
     if(d.act==='exchange'){H.open('exchange',d.settings);return;}
     if(d.act==='outfit'){H.open('outfit',H.selected());return;}
+    if(d.act==='editShared'){H.open('editShared',H.selected());return;}
+    if(d.act==='deleteShared'){
+      const bot=H.byId(H.selected());
+      if(bot&&CabinCommunity.owns(bot.id)&&window.confirm('确定删除「'+bot.name+'」吗？删除后无法恢复。')){
+        CabinCommunity.deleteShared(bot).then(()=>{H.open('roster');CabinCommunity.refresh();H.toast('Bot 已删除');}).catch(error=>H.toast(error.message));
+      }
+      return;
+    }
+    if(d.act==='editLocal'){H.open('editLocal',H.selected());return;}
+    if(d.act==='deleteLocal'){
+      const id=H.selected(),bot=H.byId(id);
+      if(bot&&window.confirm('确定删除「'+bot.name+'」吗？删除后无法恢复。')){
+        const result=H.deleteLocalBot(id);
+        if(result.ok){H.open('roster');H.toast('Bot 已删除');}else H.toast(result.error);
+      }
+      return;
+    }
     if(d.act==='community'){H.open('community');return;}
     if(d.admit){H.visitWaitingGuest(d.admit);return;}
     if(d.bot){H.open('bot',d.bot);return;}if(d.go){H.goBot(d.go);return;}if(d.seat!==undefined){H.chooseSeat(H.room.seats[+d.seat]);return;}
@@ -585,7 +671,7 @@
       const beat=Math.max(0,Math.min(drumSteps/2,Math.floor(played/(kitPlayback.step*2))+1));
       if(beat!==beatNum){beatNum=beat;showBeat();}
     }
-    if(H.player.hasCup){
+    if(H.player.hasCup&&!H.player.sharedToast){
       const left=Math.max(0,(sipTime-now)/740);
       H.player.sipMix=Math.sin(Math.PI*left);
       if(!left&&!selectedDrink)H.player.hasCup=false;
@@ -606,4 +692,4 @@
     isServing:id=>(!id||bartender?.id===id)&&!!deliverDrink};
   if(!publicSite)CabinGrokExchange.init();
   CabinCommunity.init();
-})();
+});

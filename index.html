@@ -17,11 +17,33 @@
   <header class="mast"><img class="bot-emblem" id="cabinMark" alt=""><div><h1>大冰的小屋</h1><p>BOT 民谣现场</p></div></header>
   <div class="upper"><a id="treeSceneLink" class="glass" href="http://127.0.0.1:8769/#classroom" target="_blank" rel="noopener" style="color:inherit;text-decoration:none" title="打开且曼教室">且曼教室 ↗</a><button id="sound" class="glass" aria-label="打开声音"><span class="audio-icon"><i></i><i></i><i></i><i></i></span><span id="soundText">声音关</span></button><a id="uploadBot" class="glass post-entry" href="https://ayang0097.github.io/dabing-3d-cabin/upload.html" target="_blank" rel="noopener">上传我的 BOT</a></div>
   <div id="entry" class="entry"><div class="entry-info"><span class="lit"></span><span>今夜在场</span><b id="botCount">09</b><span>位 Bot</span></div><h2>进屋，坐坐。</h2>
-  <div class="entry-row"><button id="enter" class="primary">推门入场 <span>↗</span></button><span class="entry-note">进屋后可拖动环顾</span></div></div>
+  <div class="entry-row"><button id="enter" class="primary">推门入场 <span>↗</span></button><button type="button" id="wardrobeOpen" class="glass">3D 试衣间</button><button type="button" id="lookbookOpen" class="glass">整身 BOT 对照</button><span class="entry-note">进屋后可拖动环顾</span></div></div>
   <div id="player-location" hidden><i></i><span id="loc-text">门厅</span></div>
   <div id="hoverTag" hidden></div>
+  <aside id="xitangStory" hidden aria-label="大冰小屋江南分舵西塘店介绍">
+    <img id="xitangStoryImage" src="exhibit-images/xitang-cabin-stage.png" alt="西塘小屋舞台与小屋招牌的现场照片">
+    <div class="xitang-story-copy"><small>江南 · 西塘</small><h2>大冰小屋江南分舵-西塘店</h2>
+      <p>水乡的夜色里，木墙上的灯牌亮着，台上有人唱歌，台下有人安静地听。这里是民谣、旅途与故事相遇的一处小屋。</p>
+      <p>大冰在《我不》中记述，江南分舵于 2016 年春在西塘古镇开设。2018 年，一场校园音乐会的报道记下了来自西塘分舵的歌手叶子和大王：他们带着歌，也和听众分享自己的故事。</p>
+      <small>资料：《我不》、南昌理工学院校园新闻</small></div>
+  </aside>
   <div id="playUI" hidden><div id="ambientEvent" role="status"></div>
-    <nav class="dock" aria-label="小屋操作"><button id="overviewBtn" aria-label="切换全屋俯瞰和屋内视角" aria-pressed="false"><span>⌂</span>全屋</button><button data-open="roster"><span>♙</span>找 Bot</button><button data-open="chairs"><span>▱</span>找座</button><button data-open="journal"><span>▤</span>口袋手记</button><button data-open="help" aria-label="操作说明"><span>?</span></button></nav>
+    <section class="plaza-chat" aria-label="广场喇叭">
+      <button type="button" id="plazaToggle" aria-expanded="false" aria-controls="plazaPanel"><span aria-hidden="true">📣</span> 广场喇叭 <b id="plazaUnread" hidden></b></button>
+      <div id="plazaPanel" hidden>
+        <header><strong>广场喇叭</strong><button type="button" id="plazaFold" aria-label="收起广场喇叭">收起 ▴</button></header>
+        <ol id="plazaLog" role="log" aria-label="公共聊天记录" aria-live="polite" aria-relevant="additions"></ol>
+        <p id="plazaEmpty">加入在线小屋，和所有在场玩家聊天。</p>
+        <button type="button" id="plazaJoin" class="act">加入在线小屋</button>
+        <a id="plazaLocal" href="http://127.0.0.1:8878/" hidden>打开本机多人小屋 ↗</a>
+        <form id="plazaForm" hidden>
+          <input name="message" aria-label="广场消息" maxlength="200" autocomplete="off" placeholder="和大家说点什么…" required>
+          <button type="submit" class="act">发送</button>
+        </form>
+        <small id="plazaStatus" role="status"></small>
+      </div>
+    </section>
+    <nav class="dock" aria-label="小屋操作"><button id="overviewBtn" aria-label="切换全屋俯瞰和屋内视角" aria-pressed="false"><span>⌂</span>全屋</button><button data-open="avatar"><span>◉</span>我的形象</button><button data-open="roster"><span>♙</span>找 Bot</button><button type="button" id="multiplayerOpen"><span>◎</span>在线互动</button><button data-open="chairs"><span>▱</span>找座</button><button data-open="journal"><span>▤</span>口袋手记</button><button data-open="help" aria-label="操作说明"><span>?</span></button></nav>
     <div id="motionHelp">WASD 移动 · 空格跳跃 · 拖动转视角</div>
     <div id="seatBadge" hidden><button id="standBtn">起身 ↑</button></div>
   </div>
@@ -66,10 +88,12 @@
     </div>
   </dialog>
 </main>
+<dialog id="lookbook" aria-labelledby="lookbookTitle"><header><h2 id="lookbookTitle">整身 BOT 对照</h2><button type="button" id="lookbookClose">关闭</button></header><div id="lookbookRows"></div></dialog>
 <dialog id="treeClassroom" aria-label="且曼教室">
   <button type="button" id="treeClassroomBack" class="glass" autofocus>‹ 回小屋</button>
 </dialog>
 <div id="unsupported" hidden><div><h2>小屋需要 3D 加速</h2><p>请在开启图形加速的 Chrome、Edge 或 Safari 中打开本页。</p></div></div>
-<script src="vendor/three.min.js"></script><script src="kit.js"></script><script src="surfaces.js"></script><script src="books.js"></script><script src="accepted-room.js"></script><script src="nine-fixtures.js"></script><script src="nine-music.js"></script><script src="handcrafted.js"></script><script src="branch-badges.js"></script><script src="portal.js"></script><script src="room.js"></script><script src="prop-materials.js"></script><script src="art.js"></script><script src="street.js"></script><script src="overview-scene.js"></script><script src="bot-shapes.js"></script><script src="bot-diy.js"></script><script src="bot-outfit.js"></script><script src="bot-accessories.js"></script><script src="actors.js"></script><script src="bot-catalog.js"></script><script src="nav.js"></script><script src="contacts.js"></script><script src="origins.js"></script><script src="exhibit-media.js"></script><script src="lighting.js"></script><script src="map-plan.js"></script><script src="room-map.js"></script><script src="player-view.js"></script><script src="main.js"></script><script src="bot-creator.js"></script>
-<script src="bot-packet.js"></script><script src="grok-transfer.js"></script><script src="grok-exchange.js"></script><script src="community-bots.js"></script><script src="work.js"></script>
+<script src="vendor/three.min.js"></script><script src="kit.js"></script><script src="surfaces.js"></script><script src="books.js"></script><script src="accepted-room.js"></script><script src="nine-fixtures.js"></script><script src="nine-music.js"></script><script src="handcrafted.js"></script><script src="branch-badges.js"></script><script src="portal.js"></script><script src="room.js"></script><script src="prop-materials.js"></script><script src="art.js"></script><script src="street.js"></script><script src="overview-scene.js"></script><script src="bot-shapes.js"></script><script src="bot-diy.js"></script><script src="bot-outfit.js"></script><script src="bot-face-profiles.js"></script><script src="bot-expressions.js"></script><script src="bot-drop-tailoring.js"></script><script src="bot-drop-collection.js"></script><script src="vendor/GLTFLoader-global.js"></script><script src="bot-models.js"></script><script src="bot-fitted.js"></script><script src="bot-shared-wear.js"></script><script src="bot-hat-fit.js"></script>
+<script src="bot-wings.js"></script><script src="bot-accessories.js"></script><script src="actors.js"></script><script src="bot-catalog.js"></script><script src="nav.js"></script><script src="contacts.js"></script><script src="origins.js"></script><script src="exhibit-media.js"></script><script src="lighting.js"></script><script src="map-plan.js"></script><script src="room-map.js"></script><script src="player-view.js"></script><script src="complete-hearth-data.js"></script><script src="hearth-fire.js"></script><script src="original-hearth-data.js"></script><script src="original-hearth.js"></script><script src="main.js"></script><script src="bot-wardrobe-references.js"></script><script src="bot-lookbook.js"></script><script src="vendor/GLTFExporter-global.js"></script><script src="bot-wardrobe-ui.js"></script><script src="bot-creator.js"></script>
+<script src="bot-packet.js"></script><script src="grok-transfer.js"></script><script src="grok-exchange.js"></script><script src="community-bots.js"></script><script src="work.js"></script><script src="multiplayer.js"></script>
 </body></html>

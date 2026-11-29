@@ -257,58 +257,55 @@
       box(-2.046,.286,z,.074,.004,.014,'#b39a78',plain,[0,between(-.2,.2),0]);
     }
 
-    // Three framed prints share the photographs already used by the story cards.
-    const gallery=HouseKit.group(room);
-    gallery.name='舞台照片墙';
-    const wallZ=backZ+.048, frameY=2.165, frameHeight=1.078;
-    const frames=[{city:'西安',x:-4.98,width:1.01},{city:'重庆',x:-3.4,width:1.67},{city:'厦门',x:-1.82,width:1.01}];
-    const printHeight=512, spacing=8, margin=21, footer=41;
-    let atlasWidth=spacing;
-    const prints=frames.map(frame=>{
-      const pixels=Math.round(frame.width*480), offset=atlasWidth;
-      atlasWidth+=pixels+spacing;
-      return {...frame,pixels,offset};
-    });
-    const printMap=paint(atlasWidth,printHeight,(ctx,w,h)=>{
-      rect(ctx,0,0,w,h,'#ddcfb2');
-      for(const {city,pixels,offset} of prints)type(ctx,city,offset+pixels/2,h-14,'19px '+sans,'#5d5244','center');
-    });
-    const ctx=printMap.image.getContext('2d');
-    const printFinish=new T.MeshStandardMaterial({map:printMap,roughness:.94});
-    printFinish.name='舞台照片相纸';
-    const frameFinish=CabinSurfaces.wood(0x725643), loader=new T.ImageLoader();
+    // Stage backdrop: warm vertical boards, a large round cabin emblem and a lit sign.
     const stagePhotos=[];
-    for(const {city,x,width,pixels,offset} of prints){
-      const frame=HouseKit.rounded(gallery,x,frameY,wallZ+.03,width,frameHeight,.061,.02,frameFinish);
-      CabinSurfaces.grain(frame);
-      const paper=new T.PlaneGeometry(width-.073,frameHeight-.078), uv=paper.attributes.uv;
-      for(let i=0;i<uv.count;i++)uv.setX(i,(offset+uv.getX(i)*pixels)/atlasWidth);
-      const print=HouseKit.mesh(gallery,paper,printFinish,x,frameY,wallZ+.063);
-      print.castShadow=false;
-      stagePhotos.push({city,center:[x,frameY,wallZ+.03],size:[width,frameHeight,.090],parent:gallery});
-
-      const {file}=CabinExhibitMedia[city];
-      loader.load(window.CabinExhibitImages?.[file]||'exhibit-images/'+file,image=>{
-        const photoWidth=pixels-2*margin, photoHeight=printHeight-margin-footer;
-        const scale=Math.max(photoWidth/image.naturalWidth,photoHeight/image.naturalHeight);
-        const cropWidth=photoWidth/scale, cropHeight=photoHeight/scale;
-        const left=offset+margin;
-        ctx.drawImage(image,(image.naturalWidth-cropWidth)/2,(image.naturalHeight-cropHeight)/2,
-          cropWidth,cropHeight,left,margin,photoWidth,photoHeight);
-        ctx.strokeStyle='#82765c';
-        ctx.strokeRect(left,margin,photoWidth,photoHeight);
-        printMap.needsUpdate=true;
-      });
+    const backdrop=HouseKit.group(room);backdrop.name='舞台木板背景';
+    const boardTones=[0xa77350,0x8d6043,0xb17d55,0x996b4d,0x80543e,0xa87a58];
+    for(let i=0;i<24;i++){
+      const width=.215+(i%3)*.006,x=-5.84+(i+.5)*.217;
+      const board=HouseKit.box(backdrop,x,2.09,-5.55,width-.004,3.65,.075,
+        CabinSurfaces.furnitureWood(boardTones[i%boardTones.length]));
+      board.userData.grainCenter=[.12,.31,.53,.76,.90][i%5];
     }
-    HouseKit.batch(gallery);
-    const galleryTitle=paint(1024,156,(ctx,w,h)=>{
-      ctx.textBaseline='middle';
-      const font='bold 124px '+serif;
-      type(ctx,'大冰的小屋',w/2+1,h*.56+3,font,'#31221ea3','center');
-      type(ctx,'大冰的小屋',w/2,h*.56,font,'#4d3727','center');
+    CabinSurfaces.dress(backdrop);HouseKit.batch(backdrop);
+
+    const cabinEmblem=paint(1024,1024,(c,w,h)=>{
+      const g=c.createRadialGradient(480,450,80,512,512,505);
+      g.addColorStop(0,'#f4d697');g.addColorStop(.72,'#d6a958');g.addColorStop(1,'#936532');
+      c.fillStyle=g;c.beginPath();c.arc(512,512,500,0,Math.PI*2);c.fill();
+      for(const [radius,line,color] of [[482,12,'#4e392c'],[451,7,'#493d31'],[427,4,'#756046'],[309,7,'#5b4938'],[282,4,'#5b4938']]){
+        c.beginPath();c.arc(512,512,radius,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=line;c.stroke();
+      }
+      c.save();c.translate(512,512);c.font='bold 46px '+serif;c.textAlign='center';c.fillStyle='#4a3c30';
+      const words='惜缘随缘  小隐江南';
+      Array.from(words).forEach((ch,i)=>{const a=-.97+i*1.94/(words.length-1);c.save();c.rotate(a);c.fillText(ch,0,-340);c.restore();});c.restore();
+      c.fillStyle='#51483e';c.fillRect(105,421,814,190);
+      c.textAlign='center';c.fillStyle='#e8c983';c.font='bold 148px '+serif;c.fillText('小  屋',512,558);
+      c.fillStyle='#4d3e31';c.font='bold 64px '+serif;c.fillText('江  南',512,760);
+      dust(c,w,h,3500,.07);
     });
-    plane(-3.4,2.955,wallZ+.014,2.04,.31,
-      new T.MeshStandardMaterial({map:galleryTitle,transparent:true,depthWrite:false,roughness:.91}));
+    const rimMaterial=new T.MeshStandardMaterial({color:0x6d3d29,roughness:.75,metalness:.22});
+    const emblemR=.90;
+    const emblemRim=HouseKit.cylinder(room,-3.25,2.35,-5.465,emblemR+.035,emblemR+.035,.085,rimMaterial,64);
+    emblemRim.rotation.x=Math.PI/2;emblemRim.name='舞台小屋圆形标识';
+    const emblem=new T.Mesh(new T.CircleGeometry(emblemR,64),new T.MeshStandardMaterial({map:cabinEmblem,
+      emissive:0xffdd9d,emissiveMap:cabinEmblem,emissiveIntensity:.25,roughness:.85}));
+    emblem.position.set(-3.25,2.35,-5.408);emblem.name='小屋圆形标识正面';room.add(emblem);
+
+    const luminous=paint(1024,850,(c,w,h)=>{
+      c.clearRect(0,0,w,h);c.lineJoin='round';
+      c.shadowColor='#ffad37';c.shadowBlur=38;c.strokeStyle='#ffbd53';c.lineWidth=30;
+      c.strokeRect(89,63,w-178,h-126);
+      c.shadowBlur=18;c.strokeStyle='#ffe2a0';c.lineWidth=8;c.strokeRect(89,63,w-178,h-126);
+      c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff2c5';c.shadowColor='#ffa927';c.shadowBlur=32;
+      c.font='bold 242px '+serif;c.fillText('大  冰',512,241);
+      c.font='bold 125px '+serif;c.fillText('的',512,425);
+      c.font='bold 242px '+serif;c.fillText('小  屋',512,625);
+    });
+    const signMat=new T.MeshBasicMaterial({map:luminous,transparent:true,depthWrite:false,toneMapped:false});
+    const sign=new T.Mesh(new T.PlaneGeometry(1.55,1.28),signMat);sign.position.set(-5.05,2.96,-5.414);
+    sign.name='舞台大冰的小屋发光字';sign.renderOrder=3;room.add(sign);
+    const signGlow=new T.PointLight(0xffb35a,1.05,2.6,2);signGlow.position.set(-5.05,2.96,-5.20);room.add(signGlow);
     const ampCloth=pattern(paint(264,172,speakerCloth),.045);
     function amp(x,y,z){
       const w=.58,h=.40,d=.32;
@@ -346,7 +343,12 @@
 
     // Small incandescent festoon, visible across the room with a gentle amber bloom.
     const wirePts=[];
-    const catenary=k=>[-6.30+6.55*k,3.58-.52*Math.sin(k*Math.PI),-4.88+.09*Math.sin(k*Math.PI)];
+    const catenary=k=>{
+      const x=-6.30+6.55*k;
+      // Lift the garland over the illuminated lettering so no bulb covers it.
+      const rise=.34*Math.exp(-(((x+1.78)/.86)**2));
+      return [x,3.58-.52*Math.sin(k*Math.PI)+rise,-4.88+.09*Math.sin(k*Math.PI)];
+    };
     for(let i=0;i<=48;i++)wirePts.push(catenary(i/48));
     for(let i=1;i<wirePts.length;i++)rod(wirePts[i-1],wirePts[i],.009,'#35362c',plain);
     for(let i=0;i<14;i++){
@@ -521,12 +523,15 @@
 
     // Simple bottle profiles keep the silhouette legible even in the far corner.
     const bottleGeo=(shoulder,longNeck)=>new T.LatheGeometry([
-      new T.Vector2(.72,0),new T.Vector2(.95,.018),new T.Vector2(1,.063),
-      new T.Vector2(1,shoulder-.055),new T.Vector2(.95,shoulder),
-      new T.Vector2(longNeck?.35:.47,shoulder+.105),new T.Vector2(longNeck?.31:.44,.918),
-      new T.Vector2(longNeck?.38:.50,.932),new T.Vector2(longNeck?.38:.50,.967),
-      new T.Vector2(longNeck?.30:.39,.982),new T.Vector2(.01,.984)
-    ],16);
+      new T.Vector2(.38,.012),new T.Vector2(.68,0),new T.Vector2(.88,.008),
+      new T.Vector2(.97,.025),new T.Vector2(1,.065),new T.Vector2(1,shoulder-.09),
+      new T.Vector2(.99,shoulder-.035),new T.Vector2(.95,shoulder),
+      new T.Vector2(.82,shoulder+.045),new T.Vector2(longNeck?.43:.55,shoulder+.095),
+      new T.Vector2(longNeck?.35:.47,shoulder+.13),new T.Vector2(longNeck?.31:.44,.91),
+      new T.Vector2(longNeck?.36:.49,.925),new T.Vector2(longNeck?.38:.50,.94),
+      new T.Vector2(longNeck?.38:.50,.967),new T.Vector2(longNeck?.30:.39,.982),
+      new T.Vector2(.01,.984)
+    ],32);
     const bottleShapes=[bottleGeo(.64,true),bottleGeo(.72,false),bottleGeo(.55,true)];
     const bottleColors=['#2c463b','#513627','#986b39','#52756c','#8a943d','#4c302b','#405540','#b27d3f','#242823'];
     const labelShape=new T.CylinderGeometry(1,1,1,22,1,true,-1.98,3.96);
@@ -544,6 +549,9 @@
       const band=.28+rand()*.12, ly=y+h*(shape===2?.31:.39), twist=(rand()-.5)*.76;
       set(labelShape,labels[idx%labels.length],x,ly,z,rad*1.018,h*band,rad*1.018,0xffffff,[0,twist,0]);
       cyl(x,y+h*.973,z,rad*(shape===1?.49:.38),h*.074,choose(['#b3a17a','#8d5440','#485b53','#bfa87f']),metal);
+      // A thin foil collar and dark punt ground the small bottles on the lit shelves.
+      cyl(x,y+h*.91,z,rad*(shape===1?.455:.325),h*.018,choose(['#af8c5c','#c5ab7d','#796a52']),metal);
+      cyl(x,y+h*.025,z,rad*.94,h*.018,tone,glass);
     }
     let bottleNo=0;
     function bottles(from,to,shelf,count,hMin=.17,hMax=.31){

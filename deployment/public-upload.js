@@ -20,6 +20,7 @@
   const keyInput = $('personalKey');
   const choice = $('myBotChoice');
   const more = $('moreMyBots');
+  const deleteButton = $('deleteMyBot');
   const tools = $('myBotsTools');
   const leave = $('switchPersonalKey');
   const bots = new Map();
@@ -39,7 +40,7 @@
     const view = $('botPreviewTurn');
     const wardrobe = $('botWardrobe');
     const panel = $('botOutfit');
-    const outfit = mountOutfitControls(panel,'public-outfit');
+    const outfit = mountOutfitControls(panel,'public-outfit',undefined,shapes[0].value);
     let renderer, rear = false;
 
     function swatch(color, checked) {
@@ -79,7 +80,7 @@
       preview.alt = rear ? 'BOT 背面预览' : 'BOT 正面预览';
       preview.src = portrait(botShape.value, color, selected, botName.value.trim() || 'Grok BOT', rear, renderer);
     }
-    botShape.addEventListener('change', updatePreview);
+    botShape.addEventListener('change', () => {outfit.populate(botShape.value,outfit.read());updatePreview();});
     swatches.addEventListener('change', updatePreview);
     panel.addEventListener('change', updatePreview);
     botName.addEventListener('change', updatePreview);
@@ -88,6 +89,7 @@
     let custom;
     function set({shape, color, outfit:stored}) {
       botShape.value = shapes.some(option => option.value === shape) ? shape : shapes[0].value;
+      outfit.populate(botShape.value, stored);
       custom?.remove();
       custom = null;
       if (!colors.some(option => option.value === color) && /^#[a-f0-9]{6}$/i.test(color)) {
@@ -117,6 +119,7 @@
     accessSubmit.disabled = !request || busy;
     choice.disabled = busy || !bots.size;
     more.disabled = busy;
+    deleteButton.disabled = busy || !memberKey || !activeBot;
     leave.disabled = busy;
   }
 
@@ -268,6 +271,20 @@
       updateSubmit();
     }
   }
+
+  deleteButton.addEventListener('click',async()=>{
+    if(busy||!memberKey||!activeBot)return;
+    const bot=activeBot;
+    if(!window.confirm('确定删除「'+bot.name+'」吗？删除后无法恢复。'))return;
+    busy=true;updateSubmit();setStatus('正在删除 BOT…');
+    try{
+      const result=await request('bots/'+bot.id,{uploadKey:memberKey,revision:bot.revision},'DELETE');
+      if(!result.deleted)throw new Error('没有收到删除确认，请重新载入。');
+      bots.delete(bot.id);
+      for(const option of [...choice.options])if(option.value===bot.id)option.remove();
+      selectBot();setStatus('BOT 已删除。');
+    }catch(error){showError(error);}finally{busy=false;updateSubmit();}
+  });
 
   async function restoreDraft() {
     const encoded = new URLSearchParams(location.hash.slice(1)).get('post');

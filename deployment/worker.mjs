@@ -155,7 +155,7 @@ async function lookupTemplateProfile(value) {
 
 function profileData(packet, saved) {
   const templateUrl = readTemplate(packet.templateUrl);
-  const outfit = globalThis.CabinOutfit.active(packet.outfit === undefined ? saved?.outfit : packet.outfit);
+  const outfit = globalThis.CabinOutfit.active(packet.outfit === undefined ? saved?.outfit : packet.outfit,shapeOptions.has(packet.shape)?packet.shape:'orb');
   const introduction = packet.introduction === undefined ? saved?.introduction
     : readText(packet.introduction, 'BOT 使用介绍', maxIntro, {optional:true, multiline:true});
   const profile = {
@@ -174,7 +174,53 @@ function profileData(packet, saved) {
 }
 
 function record(row) {
-  return {...JSON.parse(row.data), id:row.id, createdAt:row.created_at, revision:row.revision};
+  const {ownerDigest,...data}=JSON.parse(row.data);
+  return {...data, id:row.id, createdAt:row.created_at, revision:row.revision};
+}
+
+function sharedProfile(packet,ownerDigest) {
+  if (packet?.v !== 1 || !shapeOptions.has(packet.shape) || typeof packet.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(packet.color)) {
+    throw new RequestError(400, '请选择有效的 Bot 外形和颜色。');
+  }
+  const outfit = globalThis.CabinOutfit.active(packet.outfit,packet.shape);
+  const templateUrl=readTemplate(packet.templateUrl);
+  let externalUrl='';
+  if(packet.externalUrl){
+    try{const link=new URL(packet.externalUrl);if(link.protocol!=='https:'||link.username||link.password||link.href.length>1000)throw new Error();externalUrl=link.href;}
+    catch{throw new RequestError(400,'请填写完整的 HTTPS Bot 链接。');}
+  }
+  return JSON.stringify({v:1, editable:true, ownerDigest,
+    name:readText(packet.name, 'Bot 名称', maxName),
+    job:readText(packet.job, '岗位', 20),
+    instructions:readText(packet.instructions, '工作指令', 2400, {multiline:true}),
+    shape:packet.shape, color:packet.color.toLowerCase(), ...(templateUrl?{templateUrl}:{}), ...(externalUrl?{externalUrl}:{}),
+    ...(Object.keys(outfit).length ? {outfit} : {})});
+}
+
+async function createSharedBot(db, payload) {
+  const packet=payload.packet;
+  if (payload.shared !== true || !identifier.test(packet?.requestId || '')) throw new RequestError(400, '请确认共享 Bot 资料。');
+  if(typeof payload.ownerKey!=='string'||!/^owner_[a-f0-9]{64}$/.test(payload.ownerKey))throw new RequestError(400,'请在支持个人管理的页面创建 Bot。');
+  const id='post-'+packet.requestId, data=sharedProfile(packet,await keyDigest(payload.ownerKey));
+  const written=await db.prepare('INSERT INTO community_bots (id, created_at, data, member_id) VALUES (?, ?, ?, NULL) ON CONFLICT(id) DO NOTHING')
+    .bind(id,Date.now(),data).run();
+  const row=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+  if (!row || row.data!==data) throw new RequestError(409, '这个 Bot 编号已使用，请重新提交。');
+  return {bot:record(row),created:written.meta.changes===1};
+}
+
+async function editSharedBot(db,id,payload) {
+  const {packet,revision}=payload;
+  if (!Number.isSafeInteger(revision)||revision<0) throw new RequestError(400,'请重新打开要编辑的 Bot。');
+  const row=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+  const saved=row&&JSON.parse(row.data),ownerDigest=saved?.ownerDigest;
+  if (!ownerDigest || typeof payload.ownerKey!=='string' || !sameDigest(await keyDigest(payload.ownerKey),ownerDigest)) throw new RequestError(403,'只能由创建者修改此 Bot。');
+  const data=sharedProfile(packet,ownerDigest);
+  const changed=await db.prepare("UPDATE community_bots SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND json_extract(data, '$.ownerDigest') = ?")
+    .bind(data,id,revision,ownerDigest).run();
+  if (changed.meta.changes!==1) throw new RequestError(409,'这位 Bot 已被别人修改，请重新打开后再编辑。');
+  const updated=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+  return {bot:record(updated)};
 }
 
 async function listBots(db, before, memberId) {
@@ -294,6 +340,26 @@ async function editBot(db, id, payload) {
   return {bot:record(refreshed.results[0])};
 }
 
+async function deleteBot(db,id,payload){
+  if(payload.shared===true){
+    const row=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+    const digest=row&&JSON.parse(row.data).ownerDigest;
+    if(!digest||typeof payload.ownerKey!=='string'||!sameDigest(await keyDigest(payload.ownerKey),digest))throw new RequestError(403,'只能由创建者删除此 Bot。');
+    if(!Number.isSafeInteger(payload.revision)||payload.revision<0)throw new RequestError(400,'请重新打开要删除的 Bot。');
+    const result=await db.prepare("DELETE FROM community_bots WHERE id = ? AND revision = ? AND json_extract(data, '$.ownerDigest') = ?").bind(id,payload.revision,digest).run();
+    if(result.meta.changes!==1)throw new RequestError(409,'Bot 已被修改，请重新载入。');
+    return {deleted:true};
+  }
+  const authorized=await requireUploadKey(db,payload.uploadKey,true);
+  const {memberId}=authorized;
+  if(!Number.isSafeInteger(payload.revision)||payload.revision<0)throw new RequestError(400,'请重新打开要删除的 BOT。');
+  const gate=uploadKeyCondition(authorized);
+  const result=await db.prepare('DELETE FROM community_bots WHERE id = ? AND member_id = ? AND revision = ? AND '+gate.sql)
+    .bind(id,memberId,payload.revision,...gate.values).run();
+  if(result.meta.changes!==1)throw new RequestError(409,'无法删除：BOT 不属于该密钥，或已被修改。请重新载入。');
+  return {deleted:true};
+}
+
 async function manageMembers(env, payload) {
   await requireOwner(env, payload.ownerKey);
   const db = env.DB;
@@ -349,18 +415,19 @@ export default {
       const isPostRoute = [botsPath, keyPath, verifyKeyPath, membersPath, minePath, templateProfilePath].includes(pathname);
       const isBot = botId.test(id);
       if (request.method === 'OPTIONS' && (isPostRoute || isBot) && allowed) {
-        headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+        headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
         headers.set('Access-Control-Allow-Headers', 'Content-Type');
         headers.set('Access-Control-Max-Age', '600');
         return new Response(null, {status:204, headers});
       }
-      if ((request.method === 'POST' && isPostRoute) || (request.method === 'PATCH' && isBot)) {
+      if ((request.method === 'POST' && isPostRoute) || (['PATCH','DELETE'].includes(request.method) && isBot)) {
         if (origin && !allowed) throw new RequestError(403, '请从小屋的上传页提交。');
         const payload = await readJson(request);
+        if (request.method === 'DELETE') return reply(200, await deleteBot(env.DB,id,payload));
         if (pathname === templateProfilePath) {
           return reply(200, await lookupTemplateProfile(payload.templateUrl));
         }
-        if (request.method === 'PATCH') return reply(200, await editBot(env.DB, id, payload));
+        if (request.method === 'PATCH') return reply(200, await (payload.shared===true ? editSharedBot(env.DB,id,payload) : editBot(env.DB, id, payload)));
         if (pathname === membersPath) return reply(200, await manageMembers(env, payload));
         if (pathname === minePath) {
           const {memberId} = await requireUploadKey(env.DB, payload.uploadKey, true);
@@ -374,7 +441,7 @@ export default {
           const {memberId} = await requireUploadKey(env.DB, payload.uploadKey);
           return reply(200, {valid:true, personal:Boolean(memberId)});
         }
-        const result = await publishBot(env, payload);
+        const result = payload.shared===true ? await createSharedBot(env.DB,payload) : await publishBot(env, payload);
         return reply(result.created ? 201 : 200, result);
       }
       if (request.method === 'GET') {

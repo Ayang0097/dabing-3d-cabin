@@ -46,6 +46,15 @@ window.CabinCraft = (() => {
     for(const side of [-1,1])curve(desk,[[side*.63,.148,.006],[side*.49,.277,-.01],[side*.39,.413,-.04],[side*.32,.454,-.04]],.014,cast);
     const wx=.573,wy=.432,wz=.008;
     for(const dx of [-.011,.011])moulding(desk,wx+dx,wy,wz,.211,.011,cast,'x');
+    // Raised hub, fasteners and rim details make the treadle wheel a physical
+    // cast-iron assembly rather than a flat circular outline.
+    for(const dx of [-.015,.015]){
+      moulding(desk,wx+dx,wy,wz,.042,.006,bright,'x');
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        ell(desk,wx+dx,wy+.185*Math.cos(a),wz+.185*Math.sin(a),.004,.006,.006,bright);
+      }
+    }
     for(let i=0;i<7;i++){
       const a=i*2*Math.PI/7;
       curve(desk,[[wx,wy,wz],[wx,wy+.10*Math.cos(a+.18),wz+.10*Math.sin(a+.18)],[wx,wy+.205*Math.cos(a),wz+.205*Math.sin(a)]],.009,cast,8);
@@ -120,12 +129,31 @@ window.CabinCraft = (() => {
       }
       const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
       skin(column,geo,waxes[i%3]);
+      // Separate cooled wax trails add silhouette and overlapping layers, as in
+      // the Xitang reference, instead of relying only on a patterned cylinder.
+      for(let j=0;j<9;j++){
+        const angle=(j+.18*rng())*Math.PI*2/9, top=height*(.84+.14*rng());
+        const bottom=height*(.06+.48*rng()), radius=r*(1.03+.12*rng());
+        const trail=[];
+        for(let n=0;n<6;n++){
+          const t=n/5, a=angle+Math.sin(t*4+j+i)*.055;
+          trail.push([Math.cos(a)*radius,top+(bottom-top)*t,Math.sin(a)*radius]);
+        }
+        curve(column,trail,.0025+rng()*.0025,candleMelt,12);
+        const end=trail[trail.length-1];
+        ell(column,end[0],end[1]-.002,end[2],.0045,.008,.0045,candleMelt);
+      }
       for(let j=0;j<6;j++){
         const a=2.39*j,radius=r*(.75+rng()*.29);
         const foot=ell(column,Math.cos(a)*radius,.004+rng()*.004,Math.sin(a)*radius,.019+rng()*.012,.010+rng()*.006,.022+rng()*.015,candleMelt);
         foot.rotation.y=a;
       }
       const pool=ell(candles,x,.041,z,r*1.47,.009,r*1.31,candleMelt);pool.rotation.y=i*1.9;
+      for(let j=0;j<5;j++){
+        const a=j*2.4+i, distance=r*(1.05+rng()*.60);
+        const spill=ell(candles,x+Math.cos(a)*distance,.041,z+Math.sin(a)*distance,.015+rng()*.015,.004,.009+rng()*.012,candleMelt);
+        spill.rotation.y=a;
+      }
       if(i===0||i===1||i===3||i===5){
         stick(column,[0,height-.014,0],[.004,height+.018,0],.0024,wick,6);
         const f=skin(column,new T.LatheGeometry([[.001,0],[.010,.010],[.011,.021],[.006,.032],[.0005,.062]].map(p=>new T.Vector2(...p)),14),flame);

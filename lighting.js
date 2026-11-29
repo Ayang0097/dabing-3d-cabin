@@ -6,10 +6,10 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   T.ShaderChunk.lights_fragment_begin=T.ShaderChunk.lights_fragment_begin.replaceAll(
     '\t\tRE_Direct( directLight,','\t\tif ( directLight.visible ) RE_Direct( directLight,'
   );
-  renderer.toneMappingExposure=1.115;
+  renderer.toneMappingExposure=.97;
   scene.fog.density=.009;
-  scene.add(new T.HemisphereLight(0xcfd7df,0xa1876d,.69));
-  const foyer=new T.DirectionalLight(0xc9d5e1,.29);
+  scene.add(new T.HemisphereLight(0xffe1bc,0x71513c,.34));
+  const foyer=new T.DirectionalLight(0xd1d4d4,.22);
   foyer.position.set(.55,5.2,9.2);scene.add(foyer);
 
   function lamp(name,position,color,power,reach){
@@ -37,7 +37,9 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   soften(hearth,1280,3.5);
   // Diffuse spill from the hearth lamp off the window-side plaster and ceiling.
   lamp('左侧暖白回光',[-4.89,2.78,2.36],0xffe7d1,3.6,5.5);
-  const stageLight=cone('舞台暖白主灯',stage.stageLight,stage.stageAim,0xffdfba,21,5.9,.81,.88);
+  lamp('木墙灯左',[-6.50,2.58,-.05],0xffbd78,1.5,3.0);
+  lamp('木墙灯右',[6.50,2.58,.03],0xffbd78,1.5,3.0);
+  const stageLight=cone('舞台暖白主灯',stage.stageLight,stage.stageAim,0xffc989,24,5.9,.81,.88);
   soften(stageLight,1024,3.9,.005);
 
   // The main pool falls over the order counter; it also casts the small prop shadows.
@@ -54,6 +56,9 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   });
   const shelves=cone('宽厚里书架射灯',stage.shelfLight,[3.44,2.23,-5.48],0xffe1c4,11.4,4.0,.90,.83);
   soften(shelves,768,2.9,.004);
+  // Fill the bottle glass from the room side; the existing shelf spotlight
+  // provides the shadows, avoiding six extra shadow-map renders per point light.
+  lamp('酒架暖色补光',[3.8,2.6,-4.2],0xffae42,2.2,9.0);
   lamp('驻唱灯串',stage.stringGlow,0xffc892,5.8,4.8);
 
   const [tx,ty,tz]=fixtures.tableGlobe;
@@ -62,14 +67,30 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   lamp('乳玻璃吊灯漫射',fixtures.tableGlobe,0xffe0bc,3.2,3.7);
   lamp('长桌方灯',fixtures.tableLamp,0xffc184,.46,1.42);
   cone('阅读台灯',fixtures.readingLamp,fixtures.readingPage,0xffd6a9,.73,1.28,.80,.86);
-  lamp('吧台烛光',[3.29,1.24,-2.325],0xffb365,.17,.83);
-  const embers=lamp('火塘余烬',fixtures.hearthEmbers,0xffaa6d,.39,1.65);
+  // Warm lamp on the lower tea table, with a soft fill over the reading corner.
+  if(fixtures.teaLamp){
+    lamp('书角茶案暖光',fixtures.teaLamp,0xffd4a0,1.55,2.5);
+    cone('书角茶案桌面光',fixtures.teaLamp,fixtures.teaLampTarget,0xffdbac,1.1,1.45,.85,.88);
+  }
+  // A small warm wash picks out the individual postcards and their timber dividers.
+  // It does not cast a new shadow map, keeping the room responsive on modest devices.
+  cone('明信片墙暖光',[-2.97,1.99,5.02],[-2.97,1.30,5.32],0xffcf91,1.6,2.0,.72,.92);
+  // The ceiling rail washes the garden plants, route board and blue street sign.
+  for(const [i,spot] of (fixtures.gardenSpots||[]).entries())
+    cone('佛寺巷射灯 '+(i+1),spot.position,spot.target,0xffd8aa,10.0,4.6,.69,.88);
+  if(fixtures.gardenSpots?.length)lamp('佛寺巷柔和补光',[5.40,2.40,4.36],0xffd5a1,1.35,3.2);
+  lamp('蜡烛墙温暖反光',[6.12,1.94,-1.74],0xffb768,.65,1.9);
+  lamp('吧台烛光',[3.29,1.24,-2.325],0xffaa44,1.2,4);
+  const embers=lamp('火塘余烬',[fixtures.hearthEmbers[0],.52,fixtures.hearthEmbers[2]],0xff8b40,.75,1.65);
+  const hearthFill=lamp('火塘暖色补光',[fixtures.hearthEmbers[0],fixtures.hearthEmbers[1]+.5,fixtures.hearthEmbers[2]],0xff7722,2.5,12);
+  soften(hearthFill,2048,2.5,.007);
   lamp('树洞边缘余光',fixtures.portalBounce,0xffae65,.23,1.1);
 
   const keys=[hearth,stageLight,bar[1],table,windowLight];
   return {
     update(time){
-      embers.intensity=.39+.041*Math.sin(time*3.6)+.019*Math.sin(time*6.8+.8);
+      embers.intensity=.75+.12*Math.sin(time*3.6)+.05*Math.sin(time*6.8+.8);
+      hearthFill.intensity=2.5+.16*Math.sin(time*3.6)+.07*Math.sin(time*6.8+.8);
     },
     contactShadow({root,shade,seat,seatMotion,props}){
       const p=root.position,seated=seatMotion?.seated??(seat==null&&!props.kit?0:1);

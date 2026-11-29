@@ -37,7 +37,7 @@ window.CabinBotArt = (() => {
       outline:[85,81,79,78,78,79,79,80,80,80,80,81,85,91,98,104,105,102,98,96,94,94,96,99,98,96,93,92,92,93,96,102,106,104,98,92,87,85,84,85,87,91,96,102,105,106,102,92]},
     bloom: {depth:0.40, eyes:[[4,1,-8,23,9], [39,11,28,33,9]],
       outline:[98,99,95,86,78,70,64,62,67,74,82,90,97,101,97,90,84,78,71,68,73,79,85,91,98,99,95,86,78,70,64,62,67,74,82,90,97,101,97,90,84,78,71,68,73,79,85,91]},
-    star: {depth:0.39, eyes:[[6,-13,-5,9,10], [43,-3,31,20,9]],
+    star: {depth:0.39, eyeLift:.085, eyes:[[6,-13,-5,9,10], [43,-3,31,20,9]],
       outline:[95,80,70,67,69,79,90,92,88,75,67,68,76,88,100,102,99,93,84,77,87,94,99,101,95,80,70,67,69,79,90,92,88,75,67,68,76,88,100,102,99,93,84,77,87,94,99,101]}
   };
   for(const form of Object.values(forms)){
@@ -104,13 +104,25 @@ window.CabinBotArt = (() => {
     }
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
-    geo.setIndex(indices);geo.computeVertexNormals();geo.computeBoundingBox();
+    geo.setIndex(indices);geo.computeVertexNormals();
+    // Keep the lobes around the rim while giving the cheeks a continuous highlight.
+    const normal=geo.attributes.normal,position=geo.attributes.position;
+    const shellNormal=new T.Vector3(),rimNormal=new T.Vector3();
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+      const weight=T.MathUtils.smoothstep(Math.abs(z)/form.depth,.16,.72);
+      shellNormal.set(x/form.core**2,y/form.core**2,z/form.depth**2).normalize();
+      rimNormal.fromBufferAttribute(normal,i).lerp(shellNormal,weight).normalize();
+      normal.setXYZ(i,rimNormal.x,rimNormal.y,rimNormal.z);
+    }
+    geo.computeBoundingBox();
     return geo;
   }
   function eyeGeometry(form,stroke,distant=false) {
     const [x0,y0,x1,y1,rawRadius]=stroke.map(v=>v*unit);
-    const cx=(x0+x1)*.43, cy=(y0+y1)*.43+.058, dx=x1-x0, dy=y1-y0;
-    const axis=Math.hypot(dx,dy), len=axis*.91, r=.74*rawRadius+.009;
+    const cx=(x0+x1)*.43, cy=(y0+y1)*.43+.058+(form.eyeLift||0), dx=x1-x0, dy=y1-y0;
+    const axis=Math.hypot(dx,dy), originalRadius=.74*rawRadius+.009;
+    const r=originalRadius*1.27, len=(axis*.91+2*originalRadius)*1.12-2*r;
     const vx=dx/axis, vy=dy/axis, ux=vy, uy=-vx;
     // Lay a constant-width stroke over the curved cheek without stretching its outer eye.
     const e=.002,gx=(frontZ(form,cx+e,cy)-frontZ(form,cx-e,cy))/(2*e);
@@ -198,10 +210,17 @@ window.CabinBotArt = (() => {
     light.addColorStop(.64,tint);
     light.addColorStop(1,'#'+base.clone().multiplyScalar(.52).getHexString());
     c.fillStyle=light;c.fill();
-    c.strokeStyle='#fffffc';c.lineCap='round';
-    for(const [x0,y0,x1,y1,r] of form.eyes){
-      c.beginPath();c.moveTo(x0*unit,y0*unit);c.lineTo(x1*unit,y1*unit);
-      c.lineWidth=2*r*unit;c.stroke();
+    c.fillStyle='#fffffc';
+    for(const stroke of form.eyes){
+      const eye=eyeGeometry(form,stroke,true),pos=eye.attributes.position;
+      // The last band is the same projected capsule seen by the room camera.
+      const count=(pos.count-1)/3;
+      c.beginPath();
+      for(let i=pos.count-count;i<pos.count;i++){
+        if(i===pos.count-count)c.moveTo(pos.getX(i),pos.getY(i));
+        else c.lineTo(pos.getX(i),pos.getY(i));
+      }
+      c.closePath();c.fill();eye.dispose();
     }
     const url=canvas.toDataURL();portraits.set(key,url);return url;
   }

@@ -74,14 +74,14 @@ window.makeMusicExhibits = function(room,fixtures) {
     c.textAlign='center';c.textBaseline='middle';
     const kai='"Kaiti SC","STKaiti","KaiTi","Songti SC",serif';
     c.fillStyle='#f4e8c9';c.font='bold 151px '+kai;
-    c.fillText('演出表',w/2,146);
+    c.fillText('今日演出表',w/2,146);
     c.fillStyle='#b2a688';c.fillRect(w*.08,232,w*.84,3);
-    const hours=['18','19','20','21','22','23','00','01'];
-    const performers=['六十','小黑','渐渐','呵呵','六十','麻子','渐渐','呵呵'];
+    const hours=['18','19','20','21','22','23','01','02'];
+    const performers=['阿阳','晓川','狗想','三七','老狼','小美','叶子','随意'];
     hours.forEach((hour,i)=>{
       const y=325+i*127;
       c.fillStyle='#eee5cf';c.font='bold 66px Georgia,serif';
-      c.fillText(hour+':00–'+hour+':40',w*.34,y);
+      c.fillText(hour+':00',w*.34,y);
       c.fillStyle='#eb9f92';c.font='bold 85px '+kai;
       c.fillText(performers[i],w*.785,y);
     });
@@ -142,6 +142,12 @@ window.makeMusicExhibits = function(room,fixtures) {
       box(lug,0,-.027,0,.019,.030,.008,blackChrome);
       cylinder(lug,0,.003,.003,.0038,.0038,.054,pewter,6);
       cylinder(lug,0,.031,.003,.0075,.0075,.008,nickel,6);
+    }
+    // Lower shell tension rods and washers remain visible below the rubber rim.
+    for(let i=0;i<6;i++){
+      const a=(i+.25)*Math.PI/3, x=Math.cos(a)*r*.925, z=Math.sin(a)*r*.925;
+      cylinder(head,x,-.040,z,.0024,.0024,.052,pewter,8);
+      cylinder(head,x,-.065,z,.006,.006,.004,nickel,10);
     }
     bar(anchor,[x,y-.079,z],.018,pewter);
     clamp(anchor[0],anchor[1],anchor[2],.031);

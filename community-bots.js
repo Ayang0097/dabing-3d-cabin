@@ -3,7 +3,25 @@ window.CabinCommunity = (() => {
   const endpoint = publication ? publication.botsEndpoint : '/api/community/bots';
   const enabled = publication ? Boolean(endpoint) : document.body.hasAttribute('data-community');
   const publicId = /^post-[a-f0-9]{32}$/;
+  const ownKey='folkhouse-my-shared-bots-v1';
+  const ownerPrefix='folkhouse-shared-owner-v1:';
   let newest = [], featured = null, timer, polling = false;
+
+  function myBots(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(ownKey)||'[]');
+      if(!Array.isArray(saved))return [];
+      return saved.map(item=>newest.find(bot=>bot.id===item.id)||item).map(CabinBotCatalog.fromCommunity).filter(Boolean);
+    }catch{return [];}
+  }
+
+  function rememberOwn(bot){
+    try{
+      const saved=JSON.parse(localStorage.getItem(ownKey)||'[]');
+      const list=Array.isArray(saved)?saved:[];
+      localStorage.setItem(ownKey,JSON.stringify([bot,...list.filter(item=>item.id!==bot.id)]));
+    }catch{}
+  }
 
   async function request(path) {
     const response = await fetch(endpoint + path, {
@@ -11,6 +29,50 @@ window.CabinCommunity = (() => {
     });
     if (!response.ok) throw new Error('小屋暂时读不到投稿，可以再试一次。');
     return response.json();
+  }
+
+  async function write(path, payload, method) {
+    if(!enabled)throw new Error('共享服务未连接，当前只能在本机使用。');
+    let response, result;
+    try {
+      response=await fetch(endpoint+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(12_000)});
+      result=await response.json();
+    } catch { throw new Error('连接共享服务失败，请稍后重试。'); }
+    if(!response.ok)throw new Error(result?.error||'未能保存，请稍后重试。');
+    const bot=result.bot;
+    if(!CabinBotCatalog.fromCommunity(bot))throw new Error('共享服务返回的 Bot 资料无效。');
+    newest=[bot,...newest.filter(item=>item.id!==bot.id)];
+    if(featured?.id===bot.id)featured=bot;
+    sync();
+    return bot;
+  }
+
+  async function createShared(packet,requestId){
+    const key=ownerPrefix+'post-'+requestId;
+    let ownerKey=localStorage.getItem(key);
+    if(!ownerKey){ownerKey='owner_'+Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem(key,ownerKey);}
+    const bot=await write('',{shared:true,ownerKey,packet:{...packet,v:1,requestId}},'POST');
+    rememberOwn(bot);return bot;
+  }
+
+  function owns(id){try{return /^owner_[a-f0-9]{64}$/.test(localStorage.getItem(ownerPrefix+id)||'');}catch{return false;}}
+
+  async function editShared(bot,packet){
+    const ownerKey=localStorage.getItem(ownerPrefix+bot.id);
+    if(!ownerKey)throw new Error('这位 Bot 没有可用的创建者凭据。');
+    const updated=await write('/'+bot.id,{shared:true,ownerKey,revision:bot.revision,packet:{...packet,v:1}},'PATCH');
+    if(myBots().some(item=>item.id===updated.id))rememberOwn(updated);
+    return updated;
+  }
+
+  async function deleteShared(bot){
+    const ownerKey=localStorage.getItem(ownerPrefix+bot.id);
+    if(!ownerKey)throw new Error('这位 Bot 没有可用的创建者凭据。');
+    const response=await fetch(endpoint+'/'+bot.id,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({shared:true,ownerKey,revision:bot.revision}),signal:AbortSignal.timeout(12_000)});
+    const result=await response.json();if(!response.ok||!result.deleted)throw new Error(result.error||'删除失败，请重试。');
+    newest=newest.filter(item=>item.id!==bot.id);if(featured?.id===bot.id)featured=null;
+    const saved=JSON.parse(localStorage.getItem(ownKey)||'[]');localStorage.setItem(ownKey,JSON.stringify((Array.isArray(saved)?saved:[]).filter(item=>item.id!==bot.id)));
+    localStorage.removeItem(ownerPrefix+bot.id);sync();return true;
   }
 
   function sync() {
@@ -123,11 +185,12 @@ window.CabinCommunity = (() => {
 
   function init() {
     if (!enabled) return;
+    try{const id=localStorage.getItem('folkhouse-player-avatar-v1');if(id&&publicId.test(id))Cabin.selectPlayerAvatar(id,false);}catch{}
     window.addEventListener('hashchange', openPermalink);
     document.addEventListener('visibilitychange', poll);
     openPermalink();
     poll();
   }
 
-  return {enabled, init, mount};
+  return {enabled, init, mount, createShared, editShared, deleteShared, owns, myBots, refresh:sync};
 })();

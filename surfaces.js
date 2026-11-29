@@ -37,7 +37,7 @@ window.CabinSurfaces = (() => {
   function finish(name,color=0xffffff) {
     const key=name+':'+color;
     if(finishes.has(key))return finishes.get(key);
-    const normalStrength={floor:.46,timber:.60,limewash:.54,hearth:.82,linen:.60,brick:.93}[name];
+    const normalStrength={floor:.62,timber:.75,limewash:.54,hearth:.82,linen:.60,brick:.93}[name];
     const m=new T.MeshStandardMaterial({
       color,map:texture(name+'-color.webp',true),roughness:1,
       normalMap:texture(name+'-normal.webp'),normalScale:new T.Vector2(normalStrength,normalStrength),
@@ -143,10 +143,11 @@ window.CabinSurfaces = (() => {
     g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
-    const material=finish('floor',0xf2f5fb).clone();material.vertexColors=true;
+    // Darker, amber-toned oiled boards match the timber interior in the reference.
+    const material=finish('floor',0xd9ae85).clone();material.vertexColors=true;
     material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.92, 0.31);');
+        '#include <roughnessmap_fragment>\nroughnessFactor = max(0.85, mix(roughnessFactor, 0.92, 0.31));');
     };
     const o=new T.Mesh(g,material);o.receiveShadow=true;o.name='榫接橡木地板';parent.add(o);return o;
   }
@@ -179,7 +180,7 @@ window.CabinSurfaces = (() => {
         uv[i*2]=.5+pos.x/width;uv[i*2+1]=.5-pos.z/depth;
       }
       mesh.geometry.setAttribute('uv1',new T.BufferAttribute(uv,2));
-      mesh.material.aoMap=ao;mesh.material.aoMapIntensity=.88;
+      mesh.material.aoMap=ao;mesh.material.aoMapIntensity=1;
     }
   }
   const endFinishes=new Map();

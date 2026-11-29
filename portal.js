@@ -63,6 +63,9 @@ window.makeCabinPortal=function(room){
         return mote(p,center)*fade;
       }
 
+      float engravingMask(vec2 p,vec2 plaque,vec2 center){
+        return (1.0-smoothstep(.15,.22,abs(p.x-center.x)))*(1.0-smoothstep(.043,.087,abs(p.y-plaque.y)));
+      }
       void main(){
         float apertureDistance=length((texCoord-opening)/radii);
         float depth=1.0-smoothstep(.24,.99,apertureDistance);
@@ -74,7 +77,10 @@ window.makeCabinPortal=function(room){
         float plaqueShift=(1.0-smoothstep(.186,.254,abs(plaqueOffset.x)))*
                           smoothstep(.656,.705,texCoord.y)*
                           (1.0-smoothstep(.822,.878,texCoord.y));
-        vec2 barkUV=texCoord+vec2((plaqueSource.x-opening.x)*plaqueShift,0.0);
+        // Animate the outer roots only: the carved inscription and opening stay legible.
+        float roots=smoothstep(.91,1.18,apertureDistance)*(1.0-smoothstep(1.75,2.12,apertureDistance))*(1.0-engravingMask(texCoord,plaqueSource,opening));
+        vec2 sway=vec2(sin(time*1.15+texCoord.y*21.0),cos(time*.90+texCoord.x*24.0))*0.0048*roots;
+        vec2 barkUV=texCoord+vec2((plaqueSource.x-opening.x)*plaqueShift,0.0)+sway;
         vec4 bark=texture2D(tree,barkUV);
         // Reverse the passage within the dark lip.
         vec2 passageUV=texCoord+parallax+shimmer;
@@ -101,6 +107,8 @@ window.makeCabinPortal=function(room){
         float sparks=driftingMote(dust,.18,.524)+.76*driftingMote(dust,.57,.576)+
                      .55*driftingMote(dust,.84,.420);
         color+=vec3(.57,.26,.060)*sparks*depth;
+        float blueRim=exp(-pow((apertureDistance-1.24)*2.5,2.0))*(1.0-engraving)*.11;
+        color+=vec3(.20,.48,.73)*blueRim*(.82+.18*sin(time*1.1));
         gl_FragColor=vec4(color,alpha);
         #include <colorspace_fragment>
       }
@@ -112,6 +120,31 @@ window.makeCabinPortal=function(room){
     map:softShadow,transparent:true,opacity:.32,depthWrite:false,toneMapped:false
   }),.013,-.018,.005);
   shadow.castShadow=shadow.receiveShadow=false;
+
+  // Cool halo behind the root silhouette; it follows the softly pulsing light.
+  const halo=canvas(256,256,(c,w,h)=>{
+    const g=c.createRadialGradient(w/2,h/2,w*.22,w/2,h/2,w*.5);
+    g.addColorStop(0,'rgba(100,187,255,0)');g.addColorStop(.50,'rgba(105,188,255,.27)');
+    g.addColorStop(.76,'rgba(90,170,238,.13)');g.addColorStop(1,'rgba(90,170,238,0)');
+    c.fillStyle=g;c.fillRect(0,0,w,h);
+  });
+  const haloMat=new T.MeshBasicMaterial({map:halo,transparent:true,opacity:.65,depthWrite:false,toneMapped:false,side:T.DoubleSide});
+  const haloMesh=mesh(door,new T.PlaneGeometry(width*1.18,height*1.18),haloMat,0,0,.008);
+  haloMesh.castShadow=haloMesh.receiveShadow=false;
+  const blueLight=new T.PointLight(0x88caff,.5,2.3,2);blueLight.position.set(.04,0,.34);door.add(blueLight);
+
+  // Particles start inside the hollow, then drift outward and fade.
+  const flyCanvas=canvas(96,96,(c,w,h)=>{
+    const g=c.createRadialGradient(w/2,h/2,1,w/2,h/2,w*.48);
+    g.addColorStop(0,'rgba(255,255,233,1)');g.addColorStop(.12,'rgba(255,238,166,.95)');
+    g.addColorStop(.38,'rgba(255,211,111,.34)');g.addColorStop(1,'rgba(255,205,91,0)');
+    c.fillStyle=g;c.fillRect(0,0,w,h);
+  });
+  const flies=[];
+  for(let i=0;i<24;i++){
+    const material=new T.SpriteMaterial({map:flyCanvas,transparent:true,opacity:0,depthWrite:false,toneMapped:false});
+    const firefly=new T.Sprite(material);firefly.renderOrder=5;door.add(firefly);flies.push(firefly);
+  }
 
   const face=mesh(door,geometry,surface,0,0,0);
   face.castShadow=face.receiveShadow=false;
@@ -157,5 +190,17 @@ window.makeCabinPortal=function(room){
   const hitRadii=[width*.208,height*.215];
   const hit={parent:door,size:[hitRadii[0]*2,hitRadii[1]*2,0],center:point(opening.x,opening.y,.118),
     geometry:new T.CircleGeometry(1,64).scale(...hitRadii,1)};
-  return {badge,hit,update:time=>{surface.uniforms.time.value=time;}};
+  return {badge,hit,update:time=>{
+    surface.uniforms.time.value=time;
+    haloMat.opacity=.56+.12*Math.sin(time*.9);blueLight.intensity=.46+.11*Math.sin(time*1.25);
+    for(let i=0;i<flies.length;i++){
+      const age=(time*.30+i*.21)%5,life=age/5,angle=i*2.39996;
+      const radius=.045+life*.57;
+      const x=(opening.x-.5)*width+Math.cos(angle)*radius+.025*Math.sin(time*2+i);
+      const y=(opening.y-.5)*height+Math.sin(angle)*radius*.62+life*.22+.018*Math.cos(time*1.8+i*1.3);
+      const f=flies[i];f.position.set(x,y,.16+life*.36);
+      const size=.035+.022*(.5+.5*Math.sin(time*3+i));f.scale.set(size,size,1);
+      f.material.opacity=Math.sin(Math.PI*life)*(.48+.30*(.5+.5*Math.sin(time*4+i*2)));
+    }
+  }};
 };
