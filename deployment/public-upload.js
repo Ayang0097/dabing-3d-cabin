@@ -63,7 +63,9 @@
     for (const shape of shapes) botShape.add(new Option(shape.name, shape.value));
     colors.forEach((color, index) => swatch(color, index === 0));
 
+    let previewVersion=0;
     function updatePreview() {
+      const version=++previewVersion;
       const color = form.elements.botColor.value;
       currentColor.textContent = colors.find(choice => choice.value === color)?.name || '原有颜色';
       const selected = outfit.read();
@@ -79,6 +81,8 @@
       view.textContent = rear ? '看正面' : '看背面';
       preview.alt = rear ? 'BOT 背面预览' : 'BOT 正面预览';
       preview.src = portrait(botShape.value, color, selected, botName.value.trim() || 'Grok BOT', rear, renderer);
+      const before=window.CabinModelLoader?.loaded().length||0;
+      if(window.CabinPublication?.lazyModels)CabinModelLoader.outfits([{shape:botShape.value,outfit:selected}]).then(()=>{if(version===previewVersion&&preview.isConnected&&CabinModelLoader.loaded().length>before)updatePreview();});
     }
     botShape.addEventListener('change', () => {outfit.populate(botShape.value,outfit.read());updatePreview();});
     swatches.addEventListener('change', updatePreview);

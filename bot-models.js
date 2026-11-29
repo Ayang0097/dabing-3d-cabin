@@ -123,7 +123,7 @@ try{for(let i=0;i<localStorage.length;i++){
 window.CabinModelLoader={
   all:()=>cabinLoadStyles(cabinModelStyles),
   shape:shape=>cabinLoadStyles(cabinModelStyles.filter(id=>cabinWholeAssets[id]?cabinWholeAssets[id][0]===shape:id.startsWith('wear_')?CabinOutfit.accessoryOwner('hat',id.slice(5))===shape:shape==='star')),
-  outfits:records=>cabinLoadStyles(cabinStylesForValues(records.flatMap(r=>Object.values(r.outfit||{})))),
+  outfits:records=>cabinLoadStyles(records.flatMap(r=>cabinStylesForValues(Object.values(r.outfit||{})).filter(id=>!r.shape||(cabinWholeAssets[id]?cabinWholeAssets[id][0]===r.shape:(!id.endsWith('Fitted')&&!id.startsWith('hat_'))||r.shape==='star')))),
   complete:()=>cabinModelStyles.every(id=>cabinLoadedModels.has(id)),
   loaded:()=>[...cabinLoadedModels]
 };

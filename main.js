@@ -1271,9 +1271,6 @@
   let panelRequest=0;
   async function openPanel(which,id){
     const request=++panelRequest;
-    if(window.CabinPublication?.lazyModels&&['avatarCreator','creator','outfit','editShared','editLocal'].includes(which)&&!CabinModelLoader.complete()){
-      toast('正在准备服装，请稍候…');await CabinModelLoader.all();if(request!==panelRequest)return;
-    }
     if(publicSite&&which==='exchange')return;
     if(!entered&&which!=='origins'&&which!=='exhibit'&&which!=='exchange')return;
     if(which==='exhibit'&&!room.exhibits.some(e=>e.city===id))return;

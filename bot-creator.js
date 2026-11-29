@@ -22,7 +22,7 @@ window.CabinBotCreator = (() => {
       form.dispatchEvent(new Event('change',{bubbles:true}));update();
     }});
 
-    let rear=false,previousShape,previousOutfit={};
+    let rear=false,previousShape,previousOutfit={},previewVersion=0;
     const updateComparison=()=>{
       if(comparison.hidden||!comparison.open||!picker.value)return;
       const {shape,color,name}=getAppearance();
@@ -40,6 +40,7 @@ window.CabinBotCreator = (() => {
     comparison.addEventListener('toggle',updateComparison);
     picker.addEventListener('change',event=>{event.stopPropagation();updateComparison();});
     const update=()=>{
+      const version=++previewVersion;
       const {shape,color,outfit,name}=getAppearance();
       const detailed=shape==='drop'&&window.CabinDropTailoring?.ids.includes(outfit.clothes);
       image.closest('.bc-stage').classList.toggle('bc-detailed',Boolean(detailed));
@@ -48,6 +49,8 @@ window.CabinBotCreator = (() => {
       view.textContent=rear?'看正面':'看背面';
       image.alt=rear?'Bot 背面预览':'Bot 正面预览';
       image.src=portrait(shape,color,outfit,name,rear);
+      const before=window.CabinModelLoader?.loaded().length||0;
+      if(window.CabinPublication?.lazyModels)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===previewVersion&&image.isConnected&&CabinModelLoader.loaded().length>before)update();});
       const catalog=window.CabinWardrobeReferences?.[shape];
       comparison.hidden=!catalog;
       if(shape!==previousShape){
@@ -236,6 +239,7 @@ window.CabinBotCreator = (() => {
       const submit=form.querySelector('#createBotSubmit');if(submit.disabled)return;
       submit.disabled=true;error.hidden=true;
       try {
+      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:field.shape.value,outfit:readOutfit()}]);
       if(config.avatar){
         const result=await onSubmit({name:field.namedItem('name').value,shape:field.shape.value,color:field.color.value,outfit:readOutfit()});
         if(!result.ok)showError(error,result.error);
@@ -292,9 +296,11 @@ window.CabinBotCreator = (() => {
     const updatePreview=outfitPreview(form,()=>({...bot,outfit:readOutfit()}));
     form.addEventListener('change',()=>{error.hidden=true;updatePreview();});
     form.querySelector('.bc-cancel').addEventListener('click',onCancel);
-    form.addEventListener('submit',event=>{
+    form.addEventListener('submit',async event=>{
       event.preventDefault();
-      const result=onSubmit(readOutfit());
+      const value=readOutfit();
+      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:bot.shape,outfit:value}]);
+      const result=onSubmit(value);
       if(!result.ok)showError(error,result.error);
     });
     updatePreview();
@@ -322,6 +328,7 @@ window.CabinBotCreator = (() => {
       event.preventDefault();const button=form.querySelector('[type=submit]');if(button.disabled)return;
       button.disabled=true;
       try{
+        if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([{shape:f.shape.value,outfit:controls.read()}]);
         const link=f.botLink.value.trim(),templateUrl=CabinBotCatalog.grokTemplateLink(link);
         const result=await onSubmit({name:f.namedItem('name').value,job:f.job.value,instructions:f.instructions.value,templateUrl,externalUrl:templateUrl?'':link,shape:f.shape.value,color:f.color.value,outfit:controls.read()});
         if(!result.ok)showError(form.querySelector('.bc-error'),result.error);
@@ -348,9 +355,10 @@ window.CabinBotCreator = (() => {
     const controls=mountOutfitControls(form.querySelector('.bc-outfit-options'),'localEdit',bot.outfit,bot.shape);
     f.shape.addEventListener('change',()=>controls.populate(f.shape.value,{}));
     form.querySelector('.bc-cancel').onclick=onCancel;
-    form.addEventListener('submit',event=>{
+    form.addEventListener('submit',async event=>{
       event.preventDefault();
       const changes={name:f.namedItem('name').value,shape:f.shape.value,color:f.color.value,outfit:controls.read()};
+      if(window.CabinPublication?.lazyModels)await CabinModelLoader.outfits([changes]);
       if(bot.skill==='grok')changes.templateUrl=f.link.value;
       if(bot.skill==='external')changes.url=f.link.value;
       const result=onSubmit(changes);

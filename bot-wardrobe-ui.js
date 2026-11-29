@@ -101,7 +101,10 @@ window.CabinWardrobe=(()=>{
     new ResizeObserver(resize).observe(stage);
   }
   function resize(){if(!renderer)return;const r=stage.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.position.set(0,.18,Math.max(2.65,2.1/camera.aspect)*zoom);camera.lookAt(0,.02,0);camera.updateProjectionMatrix();}
+  let rebuildVersion=0;
   function rebuild(){
+    const version=++rebuildVersion,loadedBefore=window.CabinModelLoader?.loaded().length||0;
+    if(window.CabinPublication?.lazyModels)CabinModelLoader.outfits([{shape,outfit}]).then(()=>{if(version===rebuildVersion&&dialog.open&&CabinModelLoader.loaded().length>loadedBefore){thumbnails.clear();rebuild();renderCards();}});
     figure.clear();body=CabinBotArt.make(figure,shape,color);outfit=CabinOutfit.normalize(outfit,shape);model=CabinBotAccessories.build(shape,body,outfit);figure.add(model);
     body.shell.visible=!model.userData.wholeLook;CabinBotAccessories.poseEyes(body.eyes,model.getObjectByName('eyes'),outfit.eyes,0,outfit.eyes==='wink'?1:0,CabinBotAccessories.obscuresEyes(outfit.glasses),model);
     figure.position.y=-.52-body.bounds.min.y;model.traverse(o=>{if(o.isMesh)o.castShadow=true;});
@@ -110,7 +113,6 @@ window.CabinWardrobe=(()=>{
   let shapeRequest=0;
   async function switchShape(next){
     const request=++shapeRequest;
-    if(window.CabinPublication?.lazyModels){status('正在读取此体型的服装…');await CabinModelLoader.shape(next);if(request!==shapeRequest)return;}
     perShape[shape]={...outfit};
     shape=next;outfit=CabinOutfit.normalize(perShape[next],shape);if(tab!=='表情'&&tab!=='配饰')tab=hasCollection(shape)?'女装':'配饰';$('select').value=shape;rebuild();renderCards();status('已切换外形，恢复此 Bot 的专属搭配');
   }
@@ -162,12 +164,6 @@ window.CabinWardrobe=(()=>{
     figure.rotation.set(tilt,rotation,0);renderer.render(scene,camera);frame=requestAnimationFrame(animate);
   }
   async function open(options={}){
-    if(window.CabinPublication?.lazyModels){
-      let target=options.shape;
-      if(!target){try{target=JSON.parse(localStorage.getItem(storageKey))?.shape;}catch{}}
-      target=CabinBotArt.shapes.some(s=>s.value===target)?target:'drop';
-      window.Cabin?.toast('正在准备试衣间…');await CabinModelLoader.shape(target);
-    }
     init();focusBefore=document.activeElement;callback=options.onApply;opening=options;
     if(options.shape){shape=options.shape;color=options.color||'#27d875';outfit=CabinOutfit.normalize(options.outfit,shape);}
     else {let saved;try{saved=JSON.parse(localStorage.getItem(storageKey));}catch{}shape=CabinBotArt.shapes.some(s=>s.value===saved?.shape)?saved.shape:'drop';color=/^#[0-9a-f]{6}$/i.test(saved?.color)?saved.color:'#27d875';perShape=saved?.perShape&&typeof saved.perShape==='object'?saved.perShape:{};outfit=CabinOutfit.normalize(perShape[shape]||{clothes:'dropRose'},shape);}

@@ -27,8 +27,9 @@
     }
     const strip=node('div');strip.className='badge-strip';studio.append(strip);
     const angles=node('div');angles.className='badge-angles';studio.append(angles);
-    let angle=0,ready=false;
+    let angle=0,showVersion=0;
     const show=()=>{
+      const version=++showVersion;
       clothes.disabled=shape.value!=='badge';
       const outfit={clothes:clothes.disabled?'none':clothes.value,hat:hat.value,scarf:scarf.value};
       strip.replaceChildren();
@@ -36,19 +37,26 @@
         if(id==='none')continue;
         const ref=CabinWardrobeReferences[shape.value][slot][id];figure(strip,window.CabinSurfaceImages?.[ref.file]||'textures/'+ref.file,ref.name+' · 原图');
       }
-      if(ready&&window.Cabin?.renderer){
-        if(outfit.clothes!=='none'&&!CabinWholeLooks.badge[outfit.clothes]){strip.append(node('p','服装模型读取失败'));return}
+      const pending=node('p','模型读取中…');strip.append(pending);
+      window.CabinModelLoader.outfits([{shape:shape.value,outfit}]).then(()=>{
+        if(version!==showVersion||!studio.isConnected)return;
+        pending.remove();
+        if(!window.Cabin?.renderer||(outfit.clothes!=='none'&&!CabinWholeLooks.badge[outfit.clothes])){strip.append(node('p','服装模型读取失败'));return}
         figure(strip,CabinCharacters.portrait(shape.value,'#27d875',outfit,'',false,window.Cabin.renderer,angle),'模型试穿');
-      }else strip.append(node('p','模型读取中…'));
+      });
     };
     for(const [label,value] of [['正面',0],['侧面',Math.PI/2],['背面',Math.PI]]){
       const b=node('button',label);b.type='button';angles.append(b);b.onclick=()=>{angle=value;show()};
     }
     for(const el of [shape,clothes,hat,scarf])el.onchange=show;
     studio.append(node('small','服装按正面图重建；侧面厚度与背面纹理为近似。'));rows.append(studio);
-    show();window.CabinOutfitModelsReady.then(()=>{if(studio.isConnected){ready=true;show()}});
+    show();
   }
+  let observer;
   function draw(){
+    observer?.disconnect();
+    const loads=new WeakMap();
+    observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);loads.get(entry.target)?.();}},{root:dialog,rootMargin:'200px'}):null;
     rows.replaceChildren();badgeStudio();
     for(const [shape,looks] of Object.entries(plan)){
       rows.append(node('h3',shape==='orb'?'圆球 BOT · 5 套女装、5 套男装':shape==='bloom'?'四边形 BOT':'六边形 BOT'));
@@ -62,15 +70,17 @@
         for(const [j,ref] of refs.entries())figure(box,window.CabinSurfaceImages?.[ref.file]||'textures/'+ref.file,j?'配饰原图':'服装原图');
         if(!Object.values(cabinWholeAssets).some(([body,look])=>body===shape&&look===style)){box.append(node('small',i<8?(shape==='star'&&i===7?'待核对 Meshy 任务':'Meshy 已建模 · 待下载'):'整身模型待生成'));continue}
         const status=node('small','正在读取已有模型…');box.append(status);
-        window.CabinOutfitModelsReady.then(()=>{
+        const load=()=>window.CabinModelLoader.outfits([{shape,outfit:{clothes:style}}]).then(()=>{
           if(!status.isConnected)return;
           if(!window.CabinWholeLooks?.[shape]?.[style]||!window.Cabin?.renderer){status.textContent='模型预览不可用';return}
           figure(box,CabinCharacters.portrait(shape,'#27d875',{clothes:style}),'整身模型 · 正面');status.remove();
           if(i>=3&&shape!=='orb'){const note=node('small','整身几何 · 正面按合成参考着色，背面为推定');card.append(note);}
         });
+        if(observer){loads.set(card,load);observer.observe(card);}else load();
       }
     }
   }
-  document.querySelector('#lookbookOpen').onclick=async()=>{window.Cabin?.toast('正在准备服装对照…');await window.CabinModelLoader?.all();dialog.showModal();draw()};
+  document.querySelector('#lookbookOpen').onclick=()=>{dialog.showModal();draw()};
   document.querySelector('#lookbookClose').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>observer?.disconnect());
 })();
