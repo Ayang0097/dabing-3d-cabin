@@ -73,12 +73,13 @@ window.makeCabinPortal=function(room){
         vec2 shimmer=.0019*depth*vec2(sin(time*.43+texCoord.y*17.0),
                                       cos(time*.34+texCoord.x*14.0));
         vec2 plaqueOffset=texCoord-vec2(opening.x,plaqueSource.y);
+        float engraving=engravingMask(texCoord,plaqueSource,opening);
         // Recenter the carved panel, tapering the shift into the nearby bark.
         float plaqueShift=(1.0-smoothstep(.186,.254,abs(plaqueOffset.x)))*
                           smoothstep(.656,.705,texCoord.y)*
                           (1.0-smoothstep(.822,.878,texCoord.y));
         // Animate the outer roots only: the carved inscription and opening stay legible.
-        float roots=smoothstep(.91,1.18,apertureDistance)*(1.0-smoothstep(1.75,2.12,apertureDistance))*(1.0-engravingMask(texCoord,plaqueSource,opening));
+        float roots=smoothstep(.91,1.18,apertureDistance)*(1.0-smoothstep(1.75,2.12,apertureDistance))*(1.0-engraving);
         vec2 sway=vec2(sin(time*1.15+texCoord.y*21.0),cos(time*.90+texCoord.x*24.0))*0.0048*roots;
         vec2 barkUV=texCoord+vec2((plaqueSource.x-opening.x)*plaqueShift,0.0)+sway;
         vec4 bark=texture2D(tree,barkUV);
@@ -91,8 +92,6 @@ window.makeCabinPortal=function(room){
         vec2 rootPosition=(texCoord-vec2(.514,.492))/vec2(.485,.500);
         float grain=.019*sin(texCoord.x*43.0+texCoord.y*26.0)+
                     .014*sin(texCoord.y*57.0-texCoord.x*22.0);
-        float engraving=(1.0-smoothstep(.15,.22,abs(plaqueOffset.x)))*
-                         (1.0-smoothstep(.043,.087,abs(plaqueOffset.y)));
         float wallBlend=smoothstep(.63,1.03,length(rootPosition)+grain)*(1.0-engraving*.94);
         float alpha=smoothstep(.19,.92,bark.a)*(1.0-.94*wallBlend);
         if(alpha<.004)discard;
@@ -107,8 +106,11 @@ window.makeCabinPortal=function(room){
         float sparks=driftingMote(dust,.18,.524)+.76*driftingMote(dust,.57,.576)+
                      .55*driftingMote(dust,.84,.420);
         color+=vec3(.57,.26,.060)*sparks*depth;
-        float blueRim=exp(-pow((apertureDistance-1.24)*2.5,2.0))*(1.0-engraving)*.11;
-        color+=vec3(.20,.48,.73)*blueRim*(.82+.18*sin(time*1.1));
+        // The passage only warms the nearby bark. Keep its grain and the room's wall lighting.
+        float reflectedLight=smoothstep(.86,1.02,apertureDistance)*
+                             (1.0-smoothstep(1.03,1.36,apertureDistance))*
+                             exp(-dot(wick,wick)*.45)*(1.0-engraving);
+        color+=barkColor*vec3(.27,.12,.038)*reflectedLight*(1.0+pulse);
         gl_FragColor=vec4(color,alpha);
         #include <colorspace_fragment>
       }
@@ -121,23 +123,11 @@ window.makeCabinPortal=function(room){
   }),.013,-.018,.005);
   shadow.castShadow=shadow.receiveShadow=false;
 
-  // Cool halo behind the root silhouette; it follows the softly pulsing light.
-  const halo=canvas(256,256,(c,w,h)=>{
-    const g=c.createRadialGradient(w/2,h/2,w*.22,w/2,h/2,w*.5);
-    g.addColorStop(0,'rgba(100,187,255,0)');g.addColorStop(.50,'rgba(105,188,255,.27)');
-    g.addColorStop(.76,'rgba(90,170,238,.13)');g.addColorStop(1,'rgba(90,170,238,0)');
-    c.fillStyle=g;c.fillRect(0,0,w,h);
-  });
-  const haloMat=new T.MeshBasicMaterial({map:halo,transparent:true,opacity:.65,depthWrite:false,toneMapped:false,side:T.DoubleSide});
-  const haloMesh=mesh(door,new T.PlaneGeometry(width*1.18,height*1.18),haloMat,0,0,.008);
-  haloMesh.castShadow=haloMesh.receiveShadow=false;
-  const blueLight=new T.PointLight(0x88caff,.5,2.3,2);blueLight.position.set(.04,0,.34);door.add(blueLight);
-
   // Particles start inside the hollow, then drift outward and fade.
   const flyCanvas=canvas(96,96,(c,w,h)=>{
     const g=c.createRadialGradient(w/2,h/2,1,w/2,h/2,w*.48);
-    g.addColorStop(0,'rgba(255,255,233,1)');g.addColorStop(.12,'rgba(255,238,166,.95)');
-    g.addColorStop(.38,'rgba(255,211,111,.34)');g.addColorStop(1,'rgba(255,205,91,0)');
+    g.addColorStop(0,'rgba(255,235,191,.94)');g.addColorStop(.12,'rgba(243,191,116,.79)');
+    g.addColorStop(.38,'rgba(225,153,71,.25)');g.addColorStop(1,'rgba(215,132,54,0)');
     c.fillStyle=g;c.fillRect(0,0,w,h);
   });
   const flies=[];
@@ -192,7 +182,6 @@ window.makeCabinPortal=function(room){
     geometry:new T.CircleGeometry(1,64).scale(...hitRadii,1)};
   return {badge,hit,update:time=>{
     surface.uniforms.time.value=time;
-    haloMat.opacity=.56+.12*Math.sin(time*.9);blueLight.intensity=.46+.11*Math.sin(time*1.25);
     for(let i=0;i<flies.length;i++){
       const age=(time*.30+i*.21)%5,life=age/5,angle=i*2.39996;
       const radius=.045+life*.57;

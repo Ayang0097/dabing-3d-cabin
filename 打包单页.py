@@ -6,6 +6,7 @@ import json
 import re
 import os
 import tempfile
+from deployment.build_pages import copy_scene_script
 
 project = Path(__file__).resolve().parent
 html = (project / 'index.html').read_text()
@@ -29,10 +30,17 @@ exhibit_images = {
 }
 xitang_photo = project / 'exhibit-images/xitang-cabin-stage.png'
 exhibit_images[xitang_photo.name] = 'data:image/png;base64,' + base64.b64encode(xitang_photo.read_bytes()).decode('ascii')
-def embed_script(match):
-    script = (project / match[1]).read_text().replace('</script', r'<\/script')
-    return '<script>\n' + script + '\n</script>'
-html = re.sub(r'<script src="([^"]+)"></script>', embed_script, html)
+with tempfile.TemporaryDirectory(prefix='cabin-embed-') as directory:
+    def embed_script(match):
+        filename = match[1]
+        source = project / filename
+        if not source.is_file():
+            source = Path(directory) / Path(filename).name
+            copy_scene_script(filename, source)
+        script = source.read_text().replace('</script', r'<\/script')
+        return '<script>\n' + script + '\n</script>'
+
+    html = re.sub(r'<script src="([^"]+)"></script>', embed_script, html)
 license_text = (project / 'vendor/THREE-LICENSE.txt').read_text()
 outfit_assets = {p.stem: 'data:model/gltf-binary;base64,' + base64.b64encode(p.read_bytes()).decode('ascii') for p in (project / 'bot-models').glob('*.glb') if p.stem.endswith('Fitted') or p.stem.startswith(('hat_', 'whole_', 'wear_'))}
 assets = '<script>window.CabinOutfitAssets=' + json.dumps(outfit_assets) + ';window.CabinMedia=' + json.dumps(audio, ensure_ascii=False) + ';window.CabinSurfaceImages=' + json.dumps(textures) + ';window.CabinExhibitImages=' + json.dumps(exhibit_images) + ';</script>'
