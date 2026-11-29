@@ -52,6 +52,16 @@ def bots_endpoint():
     return endpoint
 
 
+def live_endpoint():
+    endpoint = os.environ.get("CABIN_LIVE_API", "").strip()
+    if endpoint:
+        url = urlsplit(endpoint)
+        secure = url.scheme == "https" or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost"})
+        if not secure or not url.hostname or url.username or url.password or url.query or url.fragment or url.path != "/api/live":
+            raise ValueError("CABIN_LIVE_API must point to the hosted /api/live endpoint.")
+    return endpoint
+
+
 def build(output):
     output.mkdir(parents=True, exist_ok=True)
     classroom_version = asset_version(ROOT / "classroom" / "assets" / "room.css")
@@ -82,7 +92,7 @@ def build(output):
     html = html.replace("</head>", '<script src="site-config.js"></script>\n</head>', 1)
     (output / "index.html").write_text(html, encoding="utf-8")
 
-    config = json.dumps({"botsEndpoint": bots_endpoint()})
+    config = json.dumps({"botsEndpoint": bots_endpoint(), "liveEndpoint": live_endpoint()})
     (output / "site-config.js").write_text(f"window.CabinPublication = Object.freeze({config});\n", encoding="utf-8")
     copy2(ROOT / "house.css", output / "house.css")
     for filename in upload_assets:

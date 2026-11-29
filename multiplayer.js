@@ -7,7 +7,8 @@ window.CabinOutfitModelsReady.then(()=>{
   const dialog=document.createElement('dialog');dialog.className='live-dialog';
   dialog.innerHTML='<form method="dialog"><h2>在线互动</h2><p>加入后，在线玩家可以看到你的 Bot 和位置。</p><label>你的名字 <input name="nickname" maxlength="20" required placeholder="给自己起个名字"></label><div class="live-actions"><button value="cancel" type="button" class="quiet" data-close>取消</button><button type="submit" class="act">加入小屋</button></div><p class="live-error" role="status"></p></form>';
   document.body.append(dialog);const form=dialog.querySelector('form'),error=dialog.querySelector('.live-error');
-  const request=async payload=>{const response=await fetch('/api/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(5000)});let result=await response.json();if(!response.ok)throw Error(result.error||'连接失败');return result};
+  const liveEndpoint=window.CabinPublication?.liveEndpoint||'/api/live';
+  const request=async payload=>{const response=await fetch(liveEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(5000)});let result=await response.json();if(!response.ok)throw Error(result.error||'连接失败');return result};
   const byId=id=>document.getElementById(id);
   const toggle=byId('plazaToggle'),panel=byId('plazaPanel'),log=byId('plazaLog'),empty=byId('plazaEmpty');
   const join=byId('plazaJoin'),local=byId('plazaLocal'),composer=byId('plazaForm'),input=composer.elements.message;
@@ -116,6 +117,6 @@ window.CabinOutfitModelsReady.then(()=>{
     finally{if(token===session)timer=setTimeout(poll,700);}
   }
   async function invite(to){try{await request({action:'invite',token,to});H.toast('碰杯邀请已发送，等待对方回应');}catch(e){H.toast(e.message||'邀请发送失败');}}
-  window.addEventListener('pagehide',()=>{if(token)navigator.sendBeacon('/api/live',JSON.stringify({action:'leave',token}));});
+  window.addEventListener('pagehide',()=>{if(token)navigator.sendBeacon(liveEndpoint,JSON.stringify({action:'leave',token}));});
   window.CabinMultiplayer={connected:()=>!!token,invite};
 });

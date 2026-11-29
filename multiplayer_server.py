@@ -85,6 +85,17 @@ def execute(data):
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs): super().__init__(*args,directory=str(ROOT / '_site'),**kwargs)
+    def cors(self):
+        origin=self.headers.get('Origin','')
+        if origin=='https://ayang0097.github.io':
+            self.send_header('Access-Control-Allow-Origin',origin)
+            self.send_header('Vary','Origin')
+    def do_OPTIONS(self):
+        if self.path!='/api/live': self.send_error(404); return
+        self.send_response(204);self.cors()
+        self.send_header('Access-Control-Allow-Methods','POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers','Content-Type')
+        self.send_header('Access-Control-Max-Age','600');self.end_headers()
     def do_POST(self):
         if self.path!='/api/live': self.send_error(404); return
         try:
@@ -92,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not 0<size<=16000: raise ValueError('请求格式错误')
             data=json.loads(self.rfile.read(size)); result=execute(data);code=200
         except (ValueError,TypeError,json.JSONDecodeError) as e: result={'error':str(e)};code=400
-        content=json.dumps(result,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+        content=json.dumps(result,ensure_ascii=False).encode();self.send_response(code);self.cors();self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
     def log_message(self,format,*args): pass
 
 if __name__=='__main__':
