@@ -22,7 +22,7 @@ jobs:
       - name: Build public cabin
         env:
           CABIN_BOT_API: ${{ vars.CABIN_BOT_API }}
-          CABIN_LIVE_API: ${{ vars.CABIN_LIVE_API }}
+          CABIN_LIVE_API: https://dabing-folk-cabin-live.prettypeach514.chatgpt.site/api/live
         run: python3 deployment/build_pages.py
       - uses: actions/upload-pages-artifact@v3
         with:

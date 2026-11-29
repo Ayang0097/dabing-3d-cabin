@@ -92,12 +92,14 @@ window.makeCabinPortal=function(room){
         vec2 rootPosition=(texCoord-vec2(.514,.492))/vec2(.485,.500);
         float grain=.019*sin(texCoord.x*43.0+texCoord.y*26.0)+
                     .014*sin(texCoord.y*57.0-texCoord.x*22.0);
-        float wallBlend=smoothstep(.63,1.03,length(rootPosition)+grain)*(1.0-engraving*.94);
-        float alpha=smoothstep(.19,.92,bark.a)*(1.0-.94*wallBlend);
+        float wallBlend=smoothstep(.52,1.03,length(rootPosition)+grain)*(1.0-engraving*.94);
+        float alpha=smoothstep(.19,.92,bark.a)*(1.0-.97*wallBlend);
         if(alpha<.004)discard;
 
         float exposedBark=smoothstep(.94,1.18,apertureDistance)*(1.0-.83*engraving);
         vec3 barkColor=bark.rgb*mix(vec3(1.0),vec3(.84,.79,.75),exposedBark);
+        float wallTint=smoothstep(1.08,1.85,apertureDistance)*(1.0-engraving);
+        barkColor=mix(barkColor,barkColor*vec3(1.04,.79,.58)+vec3(.10,.055,.025),wallTint*.62);
         vec2 wick=(texCoord-vec2(.586,.464))*vec2(6.7,5.1);
         float light=exp(-dot(wick,wick))*depth;
         float pulse=.058*sin(time*.81)+.021*sin(time*1.56+.7);

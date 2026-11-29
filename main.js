@@ -19,6 +19,23 @@
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(); scene.background=new T.Color(0x435760);scene.fog=new T.FogExp2(0x594b43,.023);
   const camera=new T.PerspectiveCamera(63,1,.045,75);camera.rotation.order='YXZ';
+  $('captureScene').addEventListener('click',()=>{
+    const button=$('captureScene');if(button.disabled)return;
+    button.disabled=true;
+    try{
+      // Render immediately before reading: WebGL may discard the drawing buffer
+      // after a frame, and keeping it permanently would cost memory and speed.
+      renderer.render(scene,camera);
+      canvas.toBlob(blob=>{
+        button.disabled=false;
+        if(!blob){toast('拍照失败，请再试一次');return;}
+        const url=URL.createObjectURL(blob),link=document.createElement('a');
+        const stamp=new Date().toLocaleString('sv-SE').replace(/[ :]/g,'-');
+        link.href=url;link.download='大冰的小屋-'+stamp+'.png';document.body.append(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);toast('正在下载照片');
+      },'image/png');
+    }catch(error){button.disabled=false;console.error('场景拍照失败',error);toast('拍照失败，请检查场景图片是否允许导出');}
+  });
   const room=buildFolkRoom(scene),art=makeCabinArt(scene),nav=createRoomPaths(room.obstacles);
   const leadSinger=CabinCharacters.roles.find(role=>role.id==='vocal');
   room.loftHide.push(...makeCabinStreet(scene,leadSinger.name));
@@ -815,6 +832,7 @@
     openPanel('bot',id);
   }
   function removeGuest(bot){
+    bot.userNameLabel?.remove();
     for(const seat of room.seats){
       if(seat.occupied===bot.id)seat.occupied=null;
       if(seat.reserved===bot.id)seat.reserved=null;
@@ -1211,6 +1229,21 @@
         bot.remote=true;bot.onlineAppearance=appearance;registerBot(bot);
       }
       bot.name=peer.name;bot.root.position.set(peer.x,peer.y,peer.z);bot.root.rotation.y=peer.yaw;bot.status='在线';
+      setUserLabel(bot,peer.name);
+    }
+  }
+  function setUserLabel(bot,name){
+    if(!bot.userNameLabel){bot.userNameLabel=document.createElement('span');bot.userNameLabel.className='user-name-label';main.append(bot.userNameLabel);}
+    bot.userNameLabel.textContent=name||'';
+  }
+  function updateUserLabels(){
+    const rect=main.getBoundingClientRect(),point=new T.Vector3();
+    for(const bot of [player,...bots.filter(b=>b.remote)]){
+      const label=bot.userNameLabel;if(!label)continue;
+      if(!bot.root.visible||(!entered&&!entering)){label.hidden=true;continue;}
+      bot.root.getWorldPosition(point);point.y+=Math.max(bot.height||0,bot.outfitHeight||0)+.10;point.project(camera);
+      const visible=point.z>-1&&point.z<1&&Math.abs(point.x)<1.05&&Math.abs(point.y)<1.05;
+      label.hidden=!visible;if(visible){label.style.left=(point.x*.5+.5)*rect.width+'px';label.style.top=(-point.y*.5+.5)*rect.height+'px';}
     }
   }
   function startSharedToast(otherId,start){
@@ -1379,9 +1412,12 @@
   }
   function enter(){
     if(entering||entered)return;
+    if(!window.CabinMultiplayer){toast('正在准备用户身份，请稍候');return;}
+    if(!window.CabinMultiplayer.hasName()){window.CabinMultiplayer.requestName(enter);return;}
     const spawn=[landing,...[-.62,.62,-1.12,1.12].map(offset=>new T.Vector3(landing.x+offset,0,landing.z)),
       new T.Vector3(landing.x,0,landing.z+.32)].find(point=>nav.clear(point.x,point.z,player.routeRadius)&&canPass(player,point,point));
     if(!spawn){toast('门口有点挤，等伙伴走开再进屋');return;}
+    setUserLabel(player,window.CabinMultiplayer.userName());window.CabinMultiplayer.connect();
     releaseCanvasPointer();
     pos.copy(spawn);yaw=arrivalYaw;pitch=arrivalPitch;player.root.rotation.y=Math.PI+yaw;
     player.root.visible=true;playerView.reset();
@@ -1850,8 +1886,8 @@
     }else if(hoverPoint)clearHover();
     const ambientTime=reduceMotion?0:tNow;
     room.portal.update(tNow);room.updateWindow(tNow);roomLights.update(ambientTime);hearthFire.update(ambientTime,tNow);
-    updateCrowdDetail();window.CabinWork?.tick(dt);poseSharedToastCups();renderer.render(scene,camera);
-    if(openingReady && window.SCENE_STATUS.hearth!=="loading"){window.SCENE_READY=true;window.CabinFirstReadyAt??=performance.now();document.getElementById("webBoot")?.remove();}
+    updateCrowdDetail();window.CabinWork?.tick(dt);poseSharedToastCups();renderer.render(scene,camera);updateUserLabels();
+    if(openingReady && window.SCENE_STATUS.hearth!=="loading"){window.SCENE_READY=true;window.CabinFirstReadyAt??=performance.now();window.finishCabinBoot?.();}
     if(!openingShown){
       openingShown=true;main.removeAttribute('data-loading');
     }

@@ -87,7 +87,6 @@ def build(output):
     for embedded in ("original-hearth-data.js", "complete-hearth-data.js"):
         html = html.replace(f'<script src="{embedded}"></script>', "")
     html = html.replace('src="hearth-fire.js"', 'src="web-hearth-fallback.js"')
-    html = html.replace('<body>', '<body><div id="webBoot" role="status" style="position:fixed;inset:0;display:grid;place-content:center;background:#2b241e;color:#f2d9ae;font:18px/1.8 sans-serif;text-align:center;z-index:9999">正在点亮小屋…<br><small>首次打开正在加载场景，请稍候</small></div>', 1)
     for filename in re.findall(r'<script src="([^"]+)"', html):
         target = output / filename
         target.parent.mkdir(parents=True, exist_ok=True)

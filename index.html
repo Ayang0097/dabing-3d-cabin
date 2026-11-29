@@ -11,6 +11,25 @@
 </head>
 <body>
 <noscript><p class="start-message">请打开浏览器的 JavaScript 以进入 3D 小屋。</p></noscript>
+<div id="webBoot" role="status" aria-live="polite"><div class="boot-card"><div class="boot-mark">✦</div><strong>正在点亮小屋</strong><p>木门正在打开，请稍候</p><div class="boot-track" role="progressbar" aria-label="小屋准备进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="bootFill"></span></div><small id="bootHint">正在准备场景</small></div></div>
+<script>
+  (()=>{
+    const started=performance.now(),bar=document.getElementById('bootFill'),track=bar.parentElement,hint=document.getElementById('bootHint');
+    let complete=false;
+    const tick=()=>{
+      if(complete)return;
+      const seconds=(performance.now()-started)/1000;
+      const estimate=Math.min(94,Math.floor(94*(1-Math.exp(-seconds/9))));
+      bar.style.width=estimate+'%';track.setAttribute('aria-valuenow',String(estimate));
+      if(seconds>20)hint.textContent='正在加载模型与贴图，请稍候';
+    };
+    const timer=setInterval(tick,120);tick();
+    window.finishCabinBoot=()=>{
+      if(complete)return;complete=true;clearInterval(timer);bar.style.width='100%';track.setAttribute('aria-valuenow','100');hint.textContent='小屋准备好了';
+      setTimeout(()=>document.getElementById('webBoot')?.remove(),350);
+    };
+  })();
+</script>
 <main id="house" data-loading aria-label="大冰的小屋，三维民谣现场">
   <canvas id="world" aria-label="三维木屋。进屋后可操控自己的 Bot，空格跳跃，拖动转视角，点地板走过去，点机器人或物件互动。" tabindex="0"></canvas>
   <div id="shade"></div>
@@ -43,7 +62,7 @@
         <small id="plazaStatus" role="status"></small>
       </div>
     </section>
-    <nav class="dock" aria-label="小屋操作"><button id="overviewBtn" aria-label="切换全屋俯瞰和屋内视角" aria-pressed="false"><span>⌂</span>全屋</button><button data-open="avatar"><span>◉</span>我的形象</button><button data-open="roster"><span>♙</span>找 Bot</button><button type="button" id="multiplayerOpen"><span>◎</span>在线互动</button><button data-open="chairs"><span>▱</span>找座</button><button data-open="journal"><span>▤</span>口袋手记</button><button data-open="help" aria-label="操作说明"><span>?</span></button></nav>
+    <nav class="dock" aria-label="小屋操作"><button id="overviewBtn" aria-label="切换全屋俯瞰和屋内视角" aria-pressed="false"><span>⌂</span>全屋</button><button data-open="avatar"><span>◉</span>我的形象</button><button data-open="roster"><span>♙</span>找 Bot</button><button type="button" id="multiplayerOpen"><span>◎</span>在线互动</button><button data-open="chairs"><span>▱</span>找座</button><button data-open="journal"><span>▤</span>口袋手记</button><button type="button" id="captureScene" aria-label="拍摄当前场景并保存图片"><span>◎</span>拍照</button><button data-open="help" aria-label="操作说明"><span>?</span></button></nav>
     <div id="motionHelp">WASD 移动 · 空格跳跃 · 拖动转视角</div>
     <div id="seatBadge" hidden><button id="standBtn">起身 ↑</button></div>
   </div>
