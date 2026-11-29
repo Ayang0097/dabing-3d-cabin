@@ -160,7 +160,7 @@
   function toast(msg){$('toast').textContent=msg;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2600);}
   function notify(msg,force=false){if(!entered||(!force&&elapsed-lastEvent<5))return;$('ambientEvent').textContent=msg;lastEvent=elapsed;}
   const barOrders=new Map(),barSpots=[{x:3.39,z:-1.39},{x:4.49,z:-1.39}];
-  let nextDrinkTrip=0;
+  let nextDrinkTrip=90,nextSeatTrip=0;
   const inStageAisle=({x,z})=>x>-.78&&x<1.65&&z>-3.12&&z<1.10;
   function crossesOccupant(other,from,to,radius,margin){
     const p=other.root.position,clearance=radius+other.radius+margin,motion=other.seatMotion;
@@ -356,16 +356,16 @@
     notify(b.name+' 在'+s.label+'坐下了');
   }
   function holdSeat(b){
-    const duration=b.hasCup?18+Math.random()*10:150+Math.random()*90;
+    const duration=b.hasCup?18+Math.random()*10:24+Math.random()*34;
     b.hold={kind:'seat',until:elapsed+duration};
   }
-  function startSeatMotion(b,seat,entry,rising){
+  function startSeatMotion(b,seat,entry,rising,done){
     const centre=seatPoint(b,seat),height=seat.surfaceY-.014;
     const distance=Math.hypot(centre.x-entry.x,centre.z-entry.z);
     const fromYaw=b.root.rotation.y;
     const finalYaw=rising?Math.atan2(entry.x-centre.x,entry.z-centre.z):seat.yaw;
     b.benchLimit=seat.benchRadius??Infinity;
-    b.seatMotion={seat,entry,centre,height,rising,destination:rising?entry:centre,
+    b.seatMotion={seat,entry,centre,height,rising,done,destination:rising?entry:centre,
       time:0,duration:.91+distance*.36+height*.24,fromYaw,turn:yawDelta(fromYaw,finalYaw),
       seated:rising?1:0,lean:0};
     contacts.track(b);
@@ -379,17 +379,42 @@
     startSeatMotion(b,s,{x,z},false);
     return true;
   }
-  function beginDrinkTrip(b,sound){
-    b.hold={kind:'seat',until:Math.max(elapsed,nextDrinkTrip)+18+Math.random()*22};
-    if(!entered||elapsed<nextDrinkTrip||barOrders.size||sound?.singing()||sound?.isServing('bar')||
-      !openGuestSeats().length)return;
-    const seat=room.seats[b.seat],entry=seatEntrance(b,seat);
-    const spot=barSpots.find(p=>canPass(b,p,p));
-    if(!entry||!spot)return;
+  function strollDestination(b,entry){
+    const start=Math.floor(Math.random()*arrivalPoints.length);
+    for(let i=0;i<arrivalPoints.length;i++){
+      const point=arrivalPoints[(start+i)%arrivalPoints.length];
+      const distance=Math.hypot(point.x-entry.x,point.z-entry.z);
+      if(distance<1.1||distance>2.7||inStageAisle(point))continue;
+      if(!nav.clear(point.x,point.z,b.routeRadius+.08)||!nav.segment(entry,point,b.routeRadius))continue;
+      if(!blocker(b,entry,point,b.standingRadius)&&!alreadyHeadingThere(b,point))return point;
+    }
+    return null;
+  }
+  function beginSeatTrip(b,sound){
+    b.hold={kind:'seat',until:Math.max(elapsed,nextSeatTrip)+4+Math.random()*9};
+    if(!entered||elapsed<nextSeatTrip||cardSpots[b.id])return;
+    const seat=room.seats[b.seat];
+    const canOrder=elapsed>=nextDrinkTrip&&!barOrders.size&&!sound?.singing()&&
+      !sound?.isServing('bar')&&openGuestSeats().length;
+    const counter=canOrder&&barSpots.find(point=>canPass(b,point,point));
+    let destination;
+    const entry=seatEntrance(b,seat,counter?undefined:point=>{
+      destination=strollDestination(b,point);
+      return !!destination;
+    });
+    if(!entry)return;
     b.returnSeat=seat;
-    barOrders.set(b.id,spot);
-    nextDrinkTrip=elapsed+90;
-    startSeatMotion(b,seat,entry,true);
+    nextSeatTrip=elapsed+12+Math.random()*7;
+    if(counter){
+      barOrders.set(b.id,counter);
+      nextDrinkTrip=elapsed+90;
+      startSeatMotion(b,seat,entry,true,()=>order(b));
+    }else{
+      startSeatMotion(b,seat,entry,true,()=>walk(b,destination,()=>{
+        b.status='停下来听歌';
+        b.hold={kind:'idle',until:elapsed+3+Math.random()*3};
+      },'在屋里走走',[destination]));
+    }
   }
   function advanceSeatMotion(b,dt){
     const motion=b.seatMotion,{seat,entry,centre,height,rising}=motion;
@@ -419,7 +444,7 @@
     b.seat=null;b.benchMix=0;b.benchLimit=Infinity;
     if(b===player){finishPlayerSeatMotion();return;}
     seat.reserved=b.id;
-    order(b);
+    motion.done();
   }
   function releaseTripReservations(b){
     // A blocked return route keeps the Bot's original seat reserved.
@@ -964,7 +989,7 @@
         }else if(kind==='seat'){
           if(b.hasCup){
             b.hasCup=false;b.status='坐着听歌';holdSeat(b);
-          }else beginDrinkTrip(b,snd);
+          }else beginSeatTrip(b,snd);
         }else findSeat(b);
       }
       b.listening=talking||b.walk?.blockedAt!=null;

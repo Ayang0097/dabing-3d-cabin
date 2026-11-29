@@ -6,9 +6,9 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   T.ShaderChunk.lights_fragment_begin=T.ShaderChunk.lights_fragment_begin.replaceAll(
     '\t\tRE_Direct( directLight,','\t\tif ( directLight.visible ) RE_Direct( directLight,'
   );
-  renderer.toneMappingExposure=.97;
+  renderer.toneMappingExposure=.99;
   scene.fog.density=.009;
-  scene.add(new T.HemisphereLight(0xffe1bc,0x71513c,.34));
+  scene.add(new T.HemisphereLight(0xffe9d4,0x886b55,.51));
   const foyer=new T.DirectionalLight(0xd1d4d4,.22);
   foyer.position.set(.55,5.2,9.2);scene.add(foyer);
 
@@ -36,7 +36,7 @@ window.installCabinLights=function(scene,renderer,fixtures,stage){
   const hearth=cone('火塘吊灯',fixtures.hearthLamp,[-2.58,.27,1.81],0xffd8af,30,7.4,.94,.86);
   soften(hearth,1280,3.5);
   // Diffuse spill from the hearth lamp off the window-side plaster and ceiling.
-  lamp('左侧暖白回光',[-4.89,2.78,2.36],0xffe7d1,3.6,5.5);
+  lamp('左侧暖白回光',[-4.89,2.78,2.36],0xffe7d1,4.6,5.5);
   lamp('木墙灯左',[-6.50,2.58,-.05],0xffbd78,1.5,3.0);
   lamp('木墙灯右',[6.50,2.58,.03],0xffbd78,1.5,3.0);
   const stageLight=cone('舞台暖白主灯',stage.stageLight,stage.stageAim,0xffc989,24,5.9,.81,.88);
