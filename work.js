@@ -7,9 +7,6 @@ window.CabinOutfitModelsReady.then(() => {
   const songs=[
     // The bundled recording enters its 84 BPM groove at 7.179 seconds and ends it before the fade.
     {id:'san-yue-san',name:'三月三',info:'简四月',duration:234,file:'audio/san-yue-san.mp3',drumGrid:{first:7.179,bpm:84,halfBeats:603}},
-    {id:'cheng-du',name:'成都',info:'赵雷',page:'https://music.163.com/song?id=436514312'},
-    {id:'nan-fang-gu-niang',name:'南方姑娘',info:'赵雷',page:'https://music.163.com/song?id=202373'},
-    {id:'xiao-wu',name:'小屋',info:'赵雷',page:'https://music.163.com/song?id=29567194'},
     {id:'huang-hou-zhen',name:'皇后镇',info:'宋钊',duration:235,page:'https://music.163.com/song?id=33166521',
       stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3'}
   ];
@@ -404,10 +401,8 @@ window.CabinOutfitModelsReady.then(() => {
       const trial=guitar?'<button class="act" data-act="guitar">'+guitarAction+'</button>':'';
       const playlist=voice?songs.map((s,i)=>{
         const detail=s.info+(s.duration?' · '+songTime(s.duration):'')+(s.stream?' · 联网播放':'');
-        const label='<span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span>';
-        if(!s.file&&!s.stream)return '<a class="choice" data-song-link href="'+esc(s.page)+'" target="_blank" rel="noopener noreferrer">'+label+'<em>网易云收听 ↗</em></a>';
         const action=singer===bot&&track===s&&!audio.paused?'暂停 Ⅱ':'点唱 ▷';
-        return '<button class="choice" data-song="'+s.id+'">'+label+'<em>'+action+'</em></button>';
+        return '<button class="choice" data-song="'+s.id+'"><span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span><em>'+action+'</em></button>';
       }).join(''):'';
       return '<p>'+intro+'</p>'+trial+playlist;
     }
@@ -642,9 +637,7 @@ window.CabinOutfitModelsReady.then(() => {
   }
   body.addEventListener('input',e=>{const id=e.target.id,v=e.target.value;if(['transcript','letterTo','letterFrom','letterLine','rhymeLine'].includes(id))draft(H.selected())[id]=v;if(id==='tempo'){tempo=Number(v);$('tempoVal').textContent=v;}});
   body.addEventListener('change',e=>{if(e.target.id==='town'){draft(H.selected()).town=Number(e.target.value);townCard();}});
-  function handleAction(e){
-    if(e.target.closest('[data-song-link]')){if(track&&!audio.paused)pauseSong();return;}
-    const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+  function handleAction(e){const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
     if(d.interaction){H.interactWithBot(H.selected(),d.interaction);return;}
     if(d.avatar){const result=H.selectPlayerAvatar(d.avatar);if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);return;}
     if(d.copyAvatar){const source=[...CabinBotCatalog.all(),...CabinCommunity.myBots()].find(item=>item.id===d.copyAvatar);if(!source){H.toast('找不到原 Bot');return;}const result=H.createPlayerAppearance({...source,name:source.name.slice(0,20)});if(result.ok){H.open('avatar');H.toast('已复制为独立形象');}else H.toast(result.error);return;}
