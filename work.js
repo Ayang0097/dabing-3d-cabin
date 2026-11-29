@@ -6,8 +6,12 @@ window.CabinOutfitModelsReady.then(() => {
   let journal=[];try{const saved=JSON.parse(localStorage.getItem(memoryKey)||'[]');if(Array.isArray(saved))journal=saved.filter(n=>typeof n?.text==='string'&&typeof n?.title==='string').slice(0,80);}catch{}
   const songs=[
     // The bundled recording enters its 84 BPM groove at 7.179 seconds and ends it before the fade.
-    {id:'san-yue-san',name:'三月三',info:'简四月',duration:234,drumGrid:{first:7.179,bpm:84,halfBeats:603}},
-    {id:'ai-ren',name:'爱人',info:'小屋演唱版本待核实',pending:true}
+    {id:'san-yue-san',name:'三月三',info:'简四月',duration:234,file:'audio/san-yue-san.mp3',drumGrid:{first:7.179,bpm:84,halfBeats:603}},
+    {id:'cheng-du',name:'成都',info:'赵雷',page:'https://music.163.com/song?id=436514312'},
+    {id:'nan-fang-gu-niang',name:'南方姑娘',info:'赵雷',page:'https://music.163.com/song?id=202373'},
+    {id:'xiao-wu',name:'小屋',info:'赵雷',page:'https://music.163.com/song?id=29567194'},
+    {id:'huang-hou-zhen',name:'皇后镇',info:'宋钊',duration:235,page:'https://music.163.com/song?id=33166521',
+      stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3'}
   ];
   const drinks=[
     {name:'自接梅子酒',place:'丽江',desc:'梅香微酸，倒进小陶杯。',color:0xb77a57},
@@ -96,10 +100,16 @@ window.CabinOutfitModelsReady.then(() => {
     $('lyric').textContent=paused?'已暂停':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' / '+songTime(track.duration);
   }
   async function playSong(id,performer){
-    const s=songs.find(s=>s.id===id);if(!s||s.pending||!performer?.props.voice)return;stopBeat();stopGuitar();setSound(true);
-    if(track!==s||singer!==performer){track=s;singer=performer;audio.src=window.CabinMedia?.[s.id]||'audio/'+s.id+'.mp3';}
+    const s=songs.find(s=>s.id===id),source=s&&(window.CabinMedia?.[s.id]||s.file||s.stream);
+    if(!source||!performer?.props.voice)return;
+    stopBeat();stopGuitar();setSound(true);
+    if(track!==s||singer!==performer||audio.error){track=s;singer=performer;audio.src=source;}
     try{await audio.play();if(track===s&&singer===performer&&!audio.paused){H.notify('正在播放 '+s.info+'《'+s.name+'》',true);syncMusic();}}
-    catch(error){if(error.name!=='AbortError')H.toast('音频未能播放，请重新点歌或打开完整 HTML');}
+    catch(error){
+      if(error.name==='AbortError'||track!==s||singer!==performer)return;
+      track=null;singer=null;syncMusic();
+      H.toast(s.stream?'《'+s.name+'》音频暂未加载，请稍后重试。':'音频未能播放，请重新点歌或打开完整 HTML');
+    }
     refreshMusic();
   }
   function pauseSong(){if(!track)return;if(audio.paused)playSong(track.id,singer);else{audio.pause();syncMusic();refreshMusic();}}
@@ -203,7 +213,7 @@ window.CabinOutfitModelsReady.then(() => {
   }
   const singing=id=>(!id||singer?.id===id)&&!!track&&!audio.paused;
   function songGuitarist(){
-    if(!singing()||audio.seeking||audio.readyState<2)return null;
+    if(!singing()||audio.seeking||audio.readyState<2||!track.drumGrid)return null;
     return singer.props.guitar?singer:H.byId('singer');
   }
   function playingGuitar(id){
@@ -390,12 +400,14 @@ window.CabinOutfitModelsReady.then(() => {
     if(bot.props.guitar||bot.props.voice){
       const {guitar,voice}=bot.props;
       const guitarAction=guitarDemo?.performer===bot?'停下吉他':'弹一段吉他';
-      const intro=guitar&&voice?'听一段吉他，或点一首小屋歌手的录音。':voice?'点一首歌，听小屋歌手的录音。':'听'+name+'弹一段木吉他。';
+      const intro=guitar&&voice?'听一段吉他，或点一首民谣。':voice?'点一首民谣。':'听'+name+'弹一段木吉他。';
       const trial=guitar?'<button class="act" data-act="guitar">'+guitarAction+'</button>':'';
       const playlist=voice?songs.map((s,i)=>{
-        const detail=s.duration?s.info+' · '+songTime(s.duration):s.info;
-        const action=s.pending?'待接入':singer===bot&&track===s&&!audio.paused?'暂停 Ⅱ':'点唱 ▷';
-        return '<button class="choice" data-song="'+s.id+'" '+(s.pending?'disabled':'')+'><span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span><em>'+action+'</em></button>';
+        const detail=s.info+(s.duration?' · '+songTime(s.duration):'')+(s.stream?' · 联网播放':'');
+        const label='<span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span>';
+        if(!s.file&&!s.stream)return '<a class="choice" data-song-link href="'+esc(s.page)+'" target="_blank" rel="noopener noreferrer">'+label+'<em>网易云收听 ↗</em></a>';
+        const action=singer===bot&&track===s&&!audio.paused?'暂停 Ⅱ':'点唱 ▷';
+        return '<button class="choice" data-song="'+s.id+'">'+label+'<em>'+action+'</em></button>';
       }).join(''):'';
       return '<p>'+intro+'</p>'+trial+playlist;
     }
@@ -630,7 +642,9 @@ window.CabinOutfitModelsReady.then(() => {
   }
   body.addEventListener('input',e=>{const id=e.target.id,v=e.target.value;if(['transcript','letterTo','letterFrom','letterLine','rhymeLine'].includes(id))draft(H.selected())[id]=v;if(id==='tempo'){tempo=Number(v);$('tempoVal').textContent=v;}});
   body.addEventListener('change',e=>{if(e.target.id==='town'){draft(H.selected()).town=Number(e.target.value);townCard();}});
-  function handleAction(e){const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+  function handleAction(e){
+    if(e.target.closest('[data-song-link]')){if(track&&!audio.paused)pauseSong();return;}
+    const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
     if(d.interaction){H.interactWithBot(H.selected(),d.interaction);return;}
     if(d.avatar){const result=H.selectPlayerAvatar(d.avatar);if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);return;}
     if(d.copyAvatar){const source=[...CabinBotCatalog.all(),...CabinCommunity.myBots()].find(item=>item.id===d.copyAvatar);if(!source){H.toast('找不到原 Bot');return;}const result=H.createPlayerAppearance({...source,name:source.name.slice(0,20)});if(result.ok){H.open('avatar');H.toast('已复制为独立形象');}else H.toast(result.error);return;}

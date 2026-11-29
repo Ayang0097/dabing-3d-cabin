@@ -22,8 +22,8 @@ window.CabinCharacters = (() => {
     {id:'beat',name:'阿拍',job:'架子鼓手',short:'鼓',shape:'star',color:palette.violet,scale:0.48,yaw:.04,tool:'打段架子鼓',about:'坐在舞台的电子鼓后面，用底鼓、军鼓和镲片打四拍子。',
       guest:{job:'手鼓乐手',tool:'敲个节拍',about:'用手鼓陪你练四拍子。'}},
     {id:'vocal',name:'阿禾',job:'主唱',short:'唱',shape:'cloud',color:palette.green,scale:0.58,yaw:.035,
-      tool:'点一首歌',about:'站在舞台中央的麦克风前。点一首歌，听小屋歌手的录音。',
-      guest:{job:'主唱',tool:'点一首歌',about:'点一首歌，听小屋歌手的录音。'}}
+      tool:'点一首歌',about:'站在舞台中央的麦克风前，可以点唱民谣。',
+      guest:{job:'主唱',tool:'点一首歌',about:'可以点一首民谣来听。'}}
   ].map(role => ({
     ...role, scale: role.scale * characterScale * (band.has(role.id) ? 1 : guestScale),
   }));

@@ -37,9 +37,9 @@ window.CabinGrokTransfer = (() => {
       case 'singer':
       case 'vocal': {
         const {guitar,voice}=bot.props;
-        const songbook = songs.map(s => '《' + s.name + '》 · ' + s.info + (s.pending?'，暂未接入录音':'')).join('。');
+        const songbook = songs.map(s => '《' + s.name + '》 · ' + s.info + (s.page?' '+s.page:'')).join('。');
         const playGuitar = '想听吉他时，用音频工具或 Python 标准库生成一段短木吉他伴奏，按 C、G、Am、F 顺序扫弦并交付 WAV。';
-        const sing = '按这份歌单介绍曲名和演唱者。' + songbook + '。已附录音的曲目可以点播。';
+        const sing = '按这份歌单介绍曲名和演唱者。' + songbook + '。已附录音的曲目可以点播。有链接的曲目可在网易云音乐收听。';
         return {
           title:guitar&&voice?'木吉他与小屋点唱':voice?'小屋点唱':'木吉他试奏',
           method:(guitar?playGuitar:'')+(voice?sing:''),
@@ -302,9 +302,9 @@ window.CabinGrokTransfer = (() => {
       files.hidden = false;
       const localSource = location.protocol === 'file:' && !window.CabinMedia;
       files.append(localSource ? '打开原声文件，可在播放器中下载后随指令附上。' : '需要原声时，下载后随指令附上。');
-      for (const song of data.songs.filter(song => !song.pending)) {
+      for (const song of data.songs.filter(song => song.file)) {
         const link = document.createElement('a');
-        link.href = window.CabinMedia?.[song.id] || 'audio/' + song.id + '.mp3';
+        link.href = window.CabinMedia?.[song.id] || song.file;
         if (localSource) {
           link.target = '_blank'; link.rel = 'noopener noreferrer';
         } else {
