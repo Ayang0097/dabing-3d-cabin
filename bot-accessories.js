@@ -1188,5 +1188,5 @@ window.CabinBotAccessories = (() => {
     portraits.set(key,url);
     return url;
   }
-  return {options,normalize,build,portrait,poseEyes,obscuresEyes,mountOutfitControls};
+  return {options,normalize,build,portrait,poseEyes,obscuresEyes,mountOutfitControls,invalidateModels(){templates.clear();portraits.clear();profileCache.clear();}};
 })();

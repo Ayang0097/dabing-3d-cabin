@@ -71,6 +71,6 @@
       }
     }
   }
-  document.querySelector('#lookbookOpen').onclick=()=>{dialog.showModal();draw()};
+  document.querySelector('#lookbookOpen').onclick=async()=>{window.Cabin?.toast('正在准备服装对照…');await window.CabinModelLoader?.all();dialog.showModal();draw()};
   document.querySelector('#lookbookClose').onclick=()=>dialog.close();
 })();

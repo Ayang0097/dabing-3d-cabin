@@ -13,7 +13,7 @@ window.CabinOutfitModelsReady.then(()=>{
   const toggle=byId('plazaToggle'),panel=byId('plazaPanel'),log=byId('plazaLog'),empty=byId('plazaEmpty');
   const join=byId('plazaJoin'),local=byId('plazaLocal'),composer=byId('plazaForm'),input=composer.elements.message;
   const send=composer.querySelector('button'),status=byId('plazaStatus'),unreadBadge=byId('plazaUnread');
-  let cursor=0,unread=0,draftRequest=null,chatReady=false;
+  let cursor=0,unread=0,draftRequest=null,chatReady=false,latestPeers=[];
   const timeFormat=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit'});
   function updateUnread(){
     unreadBadge.hidden=!unread;unreadBadge.textContent=unread>99?'99+':String(unread);
@@ -106,7 +106,11 @@ window.CabinOutfitModelsReady.then(()=>{
       if(token!==session)return;
       receive(result.messages);
       clockOffset=result.serverTime-Date.now();
-      H.syncOnlinePlayers(result.players);
+      // Keep heartbeats running while a newly arrived player's clothes download.
+      const peers=latestPeers=result.players;
+      Promise.resolve(window.CabinModelLoader?.outfits(peers)).then(()=>{
+        if(token===session&&latestPeers===peers)H.syncOnlinePlayers(peers);
+      });
       if(current&&!result.events.some(ev=>ev.id===current.id&&ev.status==='pending')){current=null;prompt.hidden=true;}
       for(const ev of result.events){
         if(ev.status==='pending'&&ev.to===id&&!seen.has(ev.id)&&!current){current=ev;prompt.querySelector('span').textContent=ev.fromName+'邀请你碰杯';prompt.hidden=false;}

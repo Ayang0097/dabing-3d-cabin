@@ -75,8 +75,12 @@ window.CabinCommunity = (() => {
     localStorage.removeItem(ownerPrefix+bot.id);sync();return true;
   }
 
-  function sync() {
-    Cabin.syncCommunityBots(featured ? [featured, ...newest] : newest, featured?.id);
+  let syncRevision=0;
+  async function sync() {
+    const revision=++syncRevision,records=featured ? [featured, ...newest] : newest;
+    await window.CabinModelLoader?.outfits(records);
+    if(revision!==syncRevision)return;
+    Cabin.syncCommunityBots(records, featured?.id);
   }
 
   async function poll() {
@@ -108,13 +112,13 @@ window.CabinCommunity = (() => {
     }
   }
 
-  function visit(profile) {
+  async function visit(profile) {
     if (!CabinBotCatalog.fromCommunity(profile)) return;
     const latest = newest.find(bot => bot.id === profile.id);
     if (latest && (latest.revision ?? 0) > (profile.revision ?? 0)) profile = latest;
     if (featured?.id === profile.id && (featured.revision ?? 0) > (profile.revision ?? 0)) profile = featured;
     featured = profile;
-    sync();
+    await sync();
     if (!Cabin.byId(profile.id)) {
       Cabin.toast(profile.name + '已在投稿名册里，过道空出来后可以再来见它。');
       return;

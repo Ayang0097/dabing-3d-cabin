@@ -52,11 +52,7 @@
       const puff=new T.Sprite(material);puff.renderOrder=4;root.add(puff);steam.push(puff);
     }
     const kettleClock={value:0};
-    const encoded=window.CabinOriginalHearthGLB;
-    const bytes=new Uint8Array(Math.floor(encoded.length*3/4));
-    let off=0;for(let i=0;i<encoded.length;i+=1048576){const block=atob(encoded.slice(i,i+1048576));for(let j=0;j<block.length;j++)bytes[off++]=block.charCodeAt(j);}
-    const data=bytes.buffer.slice(0,off);
-    new window.CabinGLTFLoader().parse(data,'',gltf=>{
+    const onLoad=gltf=>{
       const model=gltf.scene;model.scale.setScalar(.83);model.position.y=.590312*.83;
       model.traverse(o=>{if(o.isMesh){
         o.castShadow=true;o.receiveShadow=true;
@@ -79,7 +75,15 @@
         };o.material.customProgramCacheKey=()=> 'cabin-kettle-lid-v1';o.material.needsUpdate=true;
       }});root.add(model);
       fallback.root.visible=false;settleReady({loaded:true});
-    },err=>{console.error('原始火塘 GLB 加载失败，保留旧模型：',err);settleReady({loaded:false,error:String(err)});});
+    };
+    const onError=err=>{console.error('火塘模型加载失败，保留旧模型：',err);settleReady({loaded:false,error:String(err)});};
+    const loader=new window.CabinGLTFLoader();
+    if(window.CabinPublication?.hearthURL){loader.load(window.CabinPublication.hearthURL,onLoad,undefined,onError);}
+    else{
+      const encoded=window.CabinOriginalHearthGLB,bytes=new Uint8Array(Math.floor(encoded.length*3/4));
+      let off=0;for(let i=0;i<encoded.length;i+=1048576){const block=atob(encoded.slice(i,i+1048576));for(let j=0;j<block.length;j++)bytes[off++]=block.charCodeAt(j);}
+      loader.parse(bytes.buffer.slice(0,off),'',onLoad,onError);
+    }
     return {root,ready,update(t,effectTime=t){
       clock.value=t;kettleClock.value=effectTime;fallback.update(t);
       for(const x of root.userData.flames||[]){x.f.scale.y=x.height*(.87+.13*Math.sin(t*4.4+x.phase)+.06*Math.sin(t*7.3+x.phase));x.f.rotation.z=.14*Math.sin(t*3.2+x.phase)+.06*Math.sin(t*5.7+x.phase);}

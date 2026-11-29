@@ -6,7 +6,7 @@
   cabinMark.src=CabinBotArt.portrait('badge');
   let renderer;
   try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false});}
-  catch(e){$('unsupported').hidden=false;return;}
+  catch(e){$('unsupported').hidden=false;document.getElementById('webBoot')?.remove();return;}
   const treeLink=$('treeSceneLink'),classroomDialog=$('treeClassroom'),classroomBack=$('treeClassroomBack');
   const classroomURL=new URL(treeLink.href);
   classroomURL.searchParams.set('from','cabin');
@@ -1268,7 +1268,12 @@
   const drawerWood=window.CabinSurfaceImages?.['timber-color.webp']||'textures/timber-color.webp';
   $('drawer').style.setProperty('--drawer-wood',`url("${drawerWood}")`);
   let exhibitReturn=null;
-  function openPanel(which,id){
+  let panelRequest=0;
+  async function openPanel(which,id){
+    const request=++panelRequest;
+    if(window.CabinPublication?.lazyModels&&['avatarCreator','creator','outfit','editShared','editLocal'].includes(which)&&!CabinModelLoader.complete()){
+      toast('正在准备服装，请稍候…');await CabinModelLoader.all();if(request!==panelRequest)return;
+    }
     if(publicSite&&which==='exchange')return;
     if(!entered&&which!=='origins'&&which!=='exhibit'&&which!=='exchange')return;
     if(which==='exhibit'&&!room.exhibits.some(e=>e.city===id))return;
@@ -1296,6 +1301,7 @@
     }
   }
   function close(){
+    panelRequest++;
     if(exhibitDialog.open)exhibitDialog.close();
     exhibitReturn=null;drawerMode=null;selectedId=null;
     $('drawer').hidden=true;main.classList.remove('panel-open');
@@ -1808,7 +1814,7 @@
     const ambientTime=reduceMotion?0:tNow;
     room.portal.update(tNow);room.updateWindow(tNow);roomLights.update(ambientTime);hearthFire.update(ambientTime,tNow);
     updateCrowdDetail();window.CabinWork?.tick(dt);poseSharedToastCups();renderer.render(scene,camera);
-    if(openingReady && window.SCENE_STATUS.hearth!=="loading")window.SCENE_READY=true;
+    if(openingReady && window.SCENE_STATUS.hearth!=="loading"){window.SCENE_READY=true;window.CabinFirstReadyAt??=performance.now();document.getElementById("webBoot")?.remove();}
     if(!openingShown){
       openingShown=true;main.removeAttribute('data-loading');
     }

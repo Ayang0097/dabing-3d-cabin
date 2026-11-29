@@ -16,7 +16,7 @@ LOCAL_SCRIPTS = {"grok-exchange.js"}
 UPLOAD_LINK = 'href="https://ayang0097.github.io/dabing-3d-cabin/upload.html" target="_blank" rel="noopener"'
 UPLOAD_SHARED_SCRIPTS = ("vendor/three.min.js", "kit.js", "bot-shapes.js", "bot-diy.js", "bot-outfit.js", "bot-face-profiles.js", "bot-expressions.js", "bot-drop-tailoring.js", "bot-drop-collection.js", "vendor/GLTFLoader-global.js", "bot-models.js", "bot-fitted.js", "bot-shared-wear.js", "bot-hat-fit.js", "bot-wings.js", "bot-accessories.js", "bot-packet.js")
 UPLOAD_ASSETS = ("bot-api.js", "public-upload.js", "owner-bots.js", "upload.css", "upload-scene.webp")
-SITE_DIRECTORIES = ("audio", "textures", "exhibit-images", "classroom", "bot-models")
+SITE_DIRECTORIES = ("audio", "textures", "exhibit-images", "classroom", "bot-models", "web-assets")
 
 
 def copy_scene_script(filename, target):
@@ -83,6 +83,11 @@ def build(output):
     for filename in LOCAL_SCRIPTS:
         html = html.replace(f'<script src="{filename}"></script>', "")
 
+    # Web pages load the optimized binary directly, avoiding 151 MB of base64 JS.
+    for embedded in ("original-hearth-data.js", "complete-hearth-data.js"):
+        html = html.replace(f'<script src="{embedded}"></script>', "")
+    html = html.replace('src="hearth-fire.js"', 'src="web-hearth-fallback.js"')
+    html = html.replace('<body>', '<body><div id="webBoot" role="status" style="position:fixed;inset:0;display:grid;place-content:center;background:#2b241e;color:#f2d9ae;font:18px/1.8 sans-serif;text-align:center;z-index:9999">正在点亮小屋…<br><small>首次打开正在加载场景，请稍候</small></div>', 1)
     for filename in re.findall(r'<script src="([^"]+)"', html):
         target = output / filename
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +97,7 @@ def build(output):
     html = html.replace("</head>", '<script src="site-config.js"></script>\n</head>', 1)
     (output / "index.html").write_text(html, encoding="utf-8")
 
-    config = json.dumps({"botsEndpoint": bots_endpoint(), "liveEndpoint": live_endpoint()})
+    config = json.dumps({"botsEndpoint": bots_endpoint(), "liveEndpoint": live_endpoint(), "lazyModels": True, "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb")})
     (output / "site-config.js").write_text(f"window.CabinPublication = Object.freeze({config});\n", encoding="utf-8")
     copy2(ROOT / "house.css", output / "house.css")
     for filename in upload_assets:

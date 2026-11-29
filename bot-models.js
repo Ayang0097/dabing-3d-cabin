@@ -68,8 +68,11 @@ const cabinWholeAssets={
   whole_four_canvasUtility:['bloom','canvasUtility'],
   whole_six_pinkGingham:['star','pinkGingham']
 };
-window.CabinOutfitModelsReady = Promise.all([...Object.keys(cabinWholeAssets),...[...CabinOutfit.orbAccessories,...CabinOutfit.gardenAccessories].map(([,id])=>'wear_'+id),'pinkGinghamFitted','lilacSatinFitted','sailorBlueFitted','peachFloralFitted','yellowKnitFitted','burgundyVelvetFitted','navyBlazerFitted','tweedVestFitted','denimJacketFitted','varsityFitted','rustCardiganFitted','tealJacketFitted','pinkCrossFitted','lilacWrapFitted','sailorDressFitted','hat_roseBow','hat_newsboy','hat_flowerPin','hat_aviator','hat_pearls','hat_beanie','hat_crown','hat_baseball','hat_flowerBeret'].map(style=>
-  new Promise(resolve=>{
+const cabinModelStyles = [...Object.keys(cabinWholeAssets),...[...CabinOutfit.orbAccessories,...CabinOutfit.gardenAccessories].map(([,id])=>'wear_'+id),'pinkGinghamFitted','lilacSatinFitted','sailorBlueFitted','peachFloralFitted','yellowKnitFitted','burgundyVelvetFitted','navyBlazerFitted','tweedVestFitted','denimJacketFitted','varsityFitted','rustCardiganFitted','tealJacketFitted','pinkCrossFitted','lilacWrapFitted','sailorDressFitted','hat_roseBow','hat_newsboy','hat_flowerPin','hat_aviator','hat_pearls','hat_beanie','hat_crown','hat_baseball','hat_flowerBeret'];
+const cabinModelJobs=new Map(),cabinLoadedModels=new Set();
+function cabinLoadModel(style){
+  if(cabinModelJobs.has(style))return cabinModelJobs.get(style);
+  const job=new Promise(resolve=>{
     if(window.CabinOutfitAssets && !window.CabinOutfitAssets[style]){resolve();return;}
     const source=window.CabinOutfitAssets?.[style] || 'bot-models/'+style+'.glb';
     new CabinGLTFLoader().load(source, gltf=>{
@@ -93,10 +96,38 @@ window.CabinOutfitModelsReady = Promise.all([...Object.keys(cabinWholeAssets),..
         if(gltf.scene.userData.seamAtlas)cabinJoinProjectionNormals(gltf.scene);
         window.CabinWholeLooks[shape][look]=gltf.scene;
       }else window.CabinOutfitModels[style]=gltf.scene;
+      cabinLoadedModels.add(style);
+      window.CabinBotAccessories?.invalidateModels?.();
       resolve();
     }, undefined, error=>{
       console.warn('Unable to load outfit '+style+'; using surface fallback.',error);
       resolve();
     });
-  })
-)).then(()=>window.CabinExpressions?.ready);
+  });
+  cabinModelJobs.set(style,job);return job;
+}
+async function cabinLoadStyles(styles){
+  const queue=[...new Set(styles)].filter(s=>cabinModelStyles.includes(s));
+  await Promise.all(Array.from({length:Math.min(4,queue.length)},async()=>{while(queue.length)await cabinLoadModel(queue.shift());}));
+  await window.CabinExpressions?.ready;
+}
+function cabinStylesForValues(values){
+  const selected=new Set(values);
+  return cabinModelStyles.filter(id=>selected.has(cabinWholeAssets[id]?.[1])||selected.has(id)||selected.has(id.replace(/^(wear_|hat_)/,''))||selected.has(id.replace(/Fitted$/,'')));
+}
+const cabinSavedStyles=[];
+try{for(let i=0;i<localStorage.length;i++){
+  const key=localStorage.key(i);if(!/^folkhouse-(custom-bot|role-outfit|appearance)-v1:/.test(key))continue;
+  const saved=JSON.parse(localStorage.getItem(key));cabinSavedStyles.push(...Object.values(saved?.outfit||saved||{}).filter(v=>typeof v==='string'));
+}}catch{}
+window.CabinModelLoader={
+  all:()=>cabinLoadStyles(cabinModelStyles),
+  shape:shape=>cabinLoadStyles(cabinModelStyles.filter(id=>cabinWholeAssets[id]?cabinWholeAssets[id][0]===shape:id.startsWith('wear_')?CabinOutfit.accessoryOwner('hat',id.slice(5))===shape:shape==='star')),
+  outfits:records=>cabinLoadStyles(cabinStylesForValues(records.flatMap(r=>Object.values(r.outfit||{})))),
+  complete:()=>cabinModelStyles.every(id=>cabinLoadedModels.has(id)),
+  loaded:()=>[...cabinLoadedModels]
+};
+// The offline export retains its eagerly loaded, self-contained wardrobe.
+window.CabinOutfitModelsReady=window.CabinPublication?.lazyModels
+  ?cabinLoadStyles(cabinStylesForValues(cabinSavedStyles))
+  :cabinLoadStyles(cabinModelStyles);
