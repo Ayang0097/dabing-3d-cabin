@@ -514,13 +514,19 @@ window.CabinOutfitModelsReady.then(() => {
       const records=H.playerAppearances(),legacy=[...CabinBotCatalog.all(),...CabinCommunity.myBots()],active=H.playerAvatar();
       const row=(id,name,shape,color,outfit)=>'<button type="button" class="roster-row" data-avatar="'+esc(id)+'" aria-pressed="'+(id===active)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(shape,color,outfit,name))+'" alt=""><span class="row-main"><b>'+esc(name)+'</b><small>'+(id===active?'当前形象':'点击切换')+'</small></span><em>'+(id===active?'✓':'↗')+'</em></button>';
       body.innerHTML='<p>选择你在小屋里的形象。形象独立保存在当前浏览器，不会新增 Bot。</p>'+row('default','黑色圆球','orb',CabinBotArt.palette.black,{})+
-        records.map(b=>'<div>'+row(b.id,b.name,b.shape,b.color,b.outfit)+'<button type="button" class="quiet" data-delete-avatar="'+esc(b.id)+'">删除形象</button></div>').join('')+
+        records.map(b=>'<div>'+row(b.id,b.name,b.shape,b.color,b.outfit)+'<div class="grok-actions"><button type="button" class="quiet" data-edit-avatar="'+esc(b.id)+'">编辑形象</button><button type="button" class="quiet" data-delete-avatar="'+esc(b.id)+'">删除形象</button></div></div>').join('')+
         '<div class="grok-actions roster-actions"><button type="button" class="act" data-act="createAvatar">＋ 新增形象</button></div>'+
         (legacy.length?'<details class="exchange-alternate"><summary>从已有 Bot 复制外观</summary><p>复制后可独立使用，不会修改原 Bot。</p>'+legacy.map(b=>'<button type="button" class="roster-row" data-copy-avatar="'+esc(b.id)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(b.shape,b.color,b.outfit,b.name))+'" alt=""><span class="row-main"><b>'+esc(b.name)+'</b><small>'+(b.id===active?'当前旧版形象 · 点击复制':'复制为我的形象')+'</small></span><em>＋</em></button>').join('')+'</details>':'');
     }
     else if(which==='avatarCreator'){
       title('只属于你的外观','新增形象');
       CabinBotCreator.mount(body,raw=>{const result=H.createPlayerAppearance(raw);if(result.ok){H.open('avatar');H.toast('形象已保存，点击即可切换');}return result;},()=>H.open('avatar'),{avatar:true});
+    }
+    else if(which==='avatarEdit'){
+      const record=H.playerAppearances().find(item=>item.id===id);
+      if(!record){H.open('avatar');H.toast('找不到这个形象');return;}
+      title('调整已保存的外观','编辑形象');
+      CabinBotCreator.mount(body,raw=>{const result=H.updatePlayerAppearance(id,raw);if(result.ok){H.open('avatar');H.toast('形象修改已保存');}return result;},()=>H.open('avatar'),{avatar:true,initial:record});
     }
     else if(which==='community'){
       title('小屋投稿','投稿名册');
@@ -628,6 +634,7 @@ window.CabinOutfitModelsReady.then(() => {
     if(d.interaction){H.interactWithBot(H.selected(),d.interaction);return;}
     if(d.avatar){const result=H.selectPlayerAvatar(d.avatar);if(result.ok){H.close();H.toast('已切换为 '+result.name);}else H.toast(result.error);return;}
     if(d.copyAvatar){const source=[...CabinBotCatalog.all(),...CabinCommunity.myBots()].find(item=>item.id===d.copyAvatar);if(!source){H.toast('找不到原 Bot');return;}const result=H.createPlayerAppearance({...source,name:source.name.slice(0,20)});if(result.ok){H.open('avatar');H.toast('已复制为独立形象');}else H.toast(result.error);return;}
+    if(d.editAvatar){H.open('avatarEdit',d.editAvatar);return;}
     if(d.deleteAvatar){if(window.confirm('确定删除这个形象吗？不会删除任何 Bot。')){const result=H.deletePlayerAppearance(d.deleteAvatar);if(result.ok){H.open('avatar');H.toast('形象已删除');}else H.toast(result.error);}return;}
     if(d.act==='createAvatar'){H.open('avatarCreator');return;}
     if(d.exhibit){H.visitExhibit(d.exhibit);return;}

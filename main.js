@@ -199,6 +199,21 @@
     try{localStorage.setItem(avatarPrefix+id,JSON.stringify(record));}catch{return {ok:false,error:'浏览器未能保存形象，请检查存储权限。'};}
     return {ok:true,record};
   }
+  function updatePlayerAppearance(id,raw){
+    const previous=playerAppearances().find(r=>r.id===id);
+    if(!previous)return {ok:false,error:'找不到这个形象。'};
+    const name=typeof raw?.name==='string'?raw.name.trim():'';
+    if(!name||name.length>20)return {ok:false,error:'请输入 1 到 20 字的形象名称。'};
+    if(!CabinBotArt.shapes.some(s=>s.value===raw.shape)||!/^#[0-9a-f]{6}$/i.test(raw.color||''))return {ok:false,error:'请选择有效的外形和颜色。'};
+    if(playerAvatarId===id&&entered&&(player.seat!=null||player.seatMotion))return {ok:false,error:'请先起身，再修改当前形象。'};
+    const record={...previous,name,shape:raw.shape,color:raw.color,outfit:CabinOutfit.normalize(raw.outfit,raw.shape)};
+    try{localStorage.setItem(avatarPrefix+id,JSON.stringify(record));}catch{return {ok:false,error:'浏览器未能保存形象，请检查存储权限。'};}
+    if(playerAvatarId===id){
+      const result=selectPlayerAvatar(id,false);
+      if(!result.ok){try{localStorage.setItem(avatarPrefix+id,JSON.stringify(previous));}catch{}return result;}
+    }
+    return {ok:true,record};
+  }
   function deletePlayerAppearance(id){
     if(!playerAppearances().some(r=>r.id===id))return {ok:false,error:'找不到这个形象。'};
     if(playerAvatarId===id){const result=selectPlayerAvatar('default');if(!result.ok)return result;}
@@ -1766,7 +1781,7 @@
     }
     camera.updateMatrixWorld();
   }
-  const api={interactWithBot,syncOnlinePlayers,startSharedToast,capacity,waitingGuests,visitWaitingGuest,overview:()=>overview,backToDoor,bots,byId,createBot,editLocalBot,deleteLocalBot,importGrok,showImportedBot,syncCommunityBots,setBotOutfit,selectPlayerAvatar,playerAppearances,createPlayerAppearance,deletePlayerAppearance,playerAvatar:()=>playerAvatarId,player,room,scene,renderer,camera,open:openPanel,close,toast,notify,chooseSeat,goBot,visitExhibit,takeCup,entered:()=>entered,drawer:()=>drawerMode,selected:()=>selectedId,seat:()=>player.seat,position:()=>pos,roomTime:()=>elapsed*1000,serving:()=>barOrders.size>0,refresh:()=>drawerMode&&window.CabinWork?.render(drawerMode,selectedId)};
+  const api={interactWithBot,syncOnlinePlayers,startSharedToast,capacity,waitingGuests,visitWaitingGuest,overview:()=>overview,backToDoor,bots,byId,createBot,editLocalBot,deleteLocalBot,importGrok,showImportedBot,syncCommunityBots,setBotOutfit,selectPlayerAvatar,playerAppearances,createPlayerAppearance,updatePlayerAppearance,deletePlayerAppearance,playerAvatar:()=>playerAvatarId,player,room,scene,renderer,camera,open:openPanel,close,toast,notify,chooseSeat,goBot,visitExhibit,takeCup,entered:()=>entered,drawer:()=>drawerMode,selected:()=>selectedId,seat:()=>player.seat,position:()=>pos,roomTime:()=>elapsed*1000,serving:()=>barOrders.size>0,refresh:()=>drawerMode&&window.CabinWork?.render(drawerMode,selectedId)};
   window.Cabin=api;
   installCabinReflection(scene);
   const map=makeRoomMap(room,visitExhibit,clearKeys);

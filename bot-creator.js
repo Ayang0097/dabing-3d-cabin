@@ -182,6 +182,17 @@ window.CabinBotCreator = (() => {
       face.style.setProperty('--bot-color', color.value);
       addChoice(colorRow, 'color', color, face, index === 0);
     });
+    if(config.avatar&&config.initial){
+      const initial=config.initial;
+      field.namedItem('name').value=initial.name;
+      const shapeChoice=[...form.querySelectorAll('input[name="shape"]')].find(input=>input.value===initial.shape);
+      if(shapeChoice)shapeChoice.checked=true;
+      let colorChoice=[...form.querySelectorAll('input[name="color"]')].find(input=>input.value.toLowerCase()===initial.color.toLowerCase());
+      if(!colorChoice){const face=document.createElement('span');face.style.setProperty('--bot-color',initial.color);addChoice(colorRow,'color',{name:'原有颜色',value:initial.color},face,false);colorChoice=colorRow.lastElementChild.querySelector('input');}
+      colorChoice.checked=true;
+      wardrobeShape=field.shape.value;outfitControls.populate(wardrobeShape,initial.outfit);
+      form.setAttribute('aria-label','编辑形象');form.querySelector('#createBotSubmit').textContent='保存修改';
+    }
     for (const role of roles) field.skill.add(new Option((role.guest ?? role).job, role.id));
     field.skill.add(new Option('接入第三方 Bot', 'external'));
 
@@ -192,7 +203,7 @@ window.CabinBotCreator = (() => {
     function updateAppearance() {
       updatePreview();
       form.querySelector('.bc-current-shape').textContent = shapes.find(s => s.value === field.shape.value).name;
-      form.querySelector('.bc-current-color').textContent = colors.find(c => c.value === field.color.value).name;
+      form.querySelector('.bc-current-color').textContent = colors.find(c => c.value === field.color.value)?.name || '原有颜色';
       shapeRow.querySelectorAll('img').forEach((image, index) => {
         image.src = portrait(shapes[index].value, field.color.value);
       });
