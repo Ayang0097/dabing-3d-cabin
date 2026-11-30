@@ -177,7 +177,7 @@
   function toast(msg){$('toast').textContent=msg;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2600);}
   function notify(msg,force=false){if(!entered||(!force&&elapsed-lastEvent<5))return;$('ambientEvent').textContent=msg;lastEvent=elapsed;}
   const barOrders=new Map(),barSpots=[{x:3.39,z:-1.39},{x:4.49,z:-1.39}];
-  let nextDrinkTrip=90,nextSeatTrip=0;
+  let nextDrinkTrip=90,nextSeatTrip=0,nextSeatChat=0;
   const seatTripLimit=6;
   const audienceRandom=K.seeded(2547),seatGestureRandom=K.seeded(962);
   const inStageAisle=({x,z})=>x>-.78&&x<1.65&&z>-3.12&&z<1.10;
@@ -364,8 +364,7 @@
     s.occupied=b.id;s.reserved=null;b.targetSeat=null;b.returnSeat=null;b.seat=s.id;
     b.root.position.set(centre.x,s.surfaceY-.014,centre.z);
     b.root.rotation.y+=yawDelta(b.root.rotation.y,s.yaw);
-    if(arriving&&b.ix%11===6)takeCup(b);
-    b.speed=0;b.walk=null;b.status=b.hasCup?'坐着慢慢喝':'坐着听歌';
+    b.speed=0;b.walk=null;
     if(b===player){
       $('seatBadge').hidden=false;
       targetLook(pos.x+Math.sin(s.yaw)*2,pos.y+.65,pos.z+Math.cos(s.yaw)*2);
@@ -373,6 +372,8 @@
       finishPlayerSeatMotion();return;
     }
     holdSeat(b);
+    if(arriving)welcomeDrinks(b);
+    b.status=b.hasCup?'坐着慢慢喝':'坐着歇一会儿';
     notify(b.name+' 在'+s.label+'坐下了');
   }
   function holdSeat(b){
@@ -458,8 +459,8 @@
     ready.sort((a,b)=>a.hold.until-b.hold.until||a.ix-b.ix);
     for(const b of ready.slice(0,3)){
       if(beginSeatTrip(b,sound)){
-        // In a busy room, this leaves time for about 20 Bots to take a first stroll in 3.5 minutes.
-        nextSeatTrip=elapsed+9.3+Math.random()*1.2;
+        // Space out about thirty departures over the first three and a half minutes.
+        nextSeatTrip=elapsed+6.04+Math.random()*1.05;
         return;
       }
       b.hold.retryAt=elapsed+3+Math.random()*3;
@@ -1099,14 +1100,104 @@
     const saved=localStorage.getItem(playerAvatarKey);
     if(saved&&saved!=='default')selectPlayerAvatar(saved,false);
   }catch{}
-  function nearbySeatmate(b){
+  function adjacentSeats(first,second){
+    const a=room.seats[first.seat],b=room.seats[second.seat];
+    return a?.rowName&&a.rowName===b?.rowName&&Math.abs(a.placeNumber-b.placeNumber)===1;
+  }
+  function welcomeDrinks(b){
+    const ownDrink=b.ix%11===6&&takeCup(b);
+    if(ownDrink)b.hold.shareDrink=true;
+    const neighbor=bots.find(other=>other!==b&&other.hold?.kind==='seat'&&adjacentSeats(b,other)&&
+      (ownDrink?!other.hasCup:other.hasCup&&other.hold.shareDrink));
+    if(!neighbor)return;
+    const giver=ownDrink?b:neighbor,receiver=ownDrink?neighbor:b;
+    if(takeCup(receiver)){
+      giver.hold.shareDrink=false;
+      receiver.hold.until=Math.max(receiver.hold.until,elapsed+16);
+      const meetAt=elapsed+2.8+audienceRandom()*3;
+      giver.hold.nextChat=Math.min(giver.hold.nextChat,meetAt);
+      receiver.hold.nextChat=Math.min(receiver.hold.nextChat,meetAt);
+    }
+  }
+  const seatRow=b=>room.seats[b.seat].rowName??b.seat;
+  const readyToChat=b=>b.seat!=null&&b.hold?.kind==='seat'&&!b.seatMotion&&!isTalking(b);
+  function nearbySeatmate(b,busyRows){
     const p=b.root.position;
-    return bots.find(other=>{
-      const hold=other.hold,q=other.root.position;
-      return other!==b&&other.seat!=null&&hold?.kind==='seat'&&!other.seatMotion&&
-        !other.hasCup&&!hold.chat&&hold.nextChat<=elapsed+5&&!isTalking(other)&&
-        Math.abs(q.y-p.y)<.20&&Math.hypot(q.x-p.x,q.z-p.z)<1.12;
-    });
+    let partner=null,closest=1.02;
+    for(const other of bots){
+      if(other===b||!readyToChat(other)||other.hold.chat||busyRows.has(seatRow(other))||
+        other.hold.nextChat>elapsed+4||other.sipMix>.10)continue;
+      const q=other.root.position,dx=q.x-p.x,dz=q.z-p.z;
+      const distance=Math.hypot(dx,dz);
+      if(distance>1.02||Math.abs(q.y-p.y)>.19)continue;
+      const score=b.hasCup&&other.hasCup&&adjacentSeats(b,other)?distance*.55:distance;
+      if(score>=closest)continue;
+      const direction=Math.atan2(dx,dz);
+      if(Math.abs(yawDelta(b.root.rotation.y,direction))>2.06||
+        Math.abs(yawDelta(other.root.rotation.y,direction+Math.PI))>2.06)continue;
+      partner=other;closest=score;
+    }
+    return partner;
+  }
+  function prepareClink(first,second,start){
+    if(!first.hasCup||!second.hasCup||!adjacentSeats(first,second)||
+      elapsed<(first.nextClink??0)||elapsed<(second.nextClink??0))return null;
+    const a=first.root.position,b=second.root.position,dx=b.x-a.x,dz=b.z-a.z;
+    const spacing=Math.hypot(dx,dz),fx=first.root.rotation.y,sx=second.root.rotation.y;
+    if(spacing<.14||spacing>.42||Math.abs(a.y-b.y)>.08||Math.cos(fx-sx)<.65)return null;
+    first.nextClink=second.nextClink=elapsed+26;
+    return {start,contactAt:start+1.04,direction:new T.Vector3(dx/spacing,0,dz/spacing),
+      point:new T.Vector3((a.x+b.x)/2+.080*(Math.sin(fx)+Math.sin(sx)),
+        (a.y+b.y)/2+Math.min(first.height,second.height)*.74,
+        (a.z+b.z)/2+.080*(Math.cos(fx)+Math.cos(sx)))};
+  }
+  function startSeatChat(first,second){
+    const replyAt=2.8+audienceRandom()*.8,lineEnd=replyAt-.72;
+    const replyEnd=replyAt+1.5+audienceRandom()*.55;
+    const clink=prepareClink(first,second,elapsed+replyEnd+.78);
+    const sipAt=clink?replyEnd+2.66:replyEnd+.70;
+    const sipper=audienceRandom()<.65?(second.hasCup?second:first.hasCup?first:null):null;
+    const until=elapsed+Math.max(replyEnd+1.05,clink?replyEnd+2.97:0,sipper?sipAt+1.45:0);
+    const chat={first,second,start:elapsed,lineEnd,replyAt,replyEnd,until,clink,sipper,sipAt};
+    for(const b of [first,second]){
+      b.hold.chat=chat;
+      b.hold.nextChat=until+9+audienceRandom()*13;
+      b.hold.nextSip=Math.max(b.hold.nextSip,until+1.4+audienceRandom()*3);
+    }
+  }
+  function tickSeatChats(performing,sound){
+    if(!entered)return;
+    const busyRows=new Set();
+    for(const b of bots){
+      const chat=b.hold?.chat;
+      if(!chat)continue;
+      const {first,second,clink}=chat;
+      if(elapsed>=chat.until||[first,second].some(peer=>!readyToChat(peer)||
+        peer.hold.chat!==chat||byId(peer.id)!==peer)){
+        for(const peer of [first,second])if(peer.hold?.chat===chat)peer.hold.chat=null;
+        continue;
+      }
+      busyRows.add(seatRow(b));
+      if(b===first&&clink&&!clink.tapped&&first.hasCup&&second.hasCup&&elapsed>=clink.contactAt){
+        clink.tapped=true;
+        sound?.clink?.(Math.hypot(pos.x-clink.point.x,pos.z-clink.point.z));
+      }
+    }
+    if(elapsed<nextSeatChat)return;
+    nextSeatChat=elapsed+.42;
+    for(const b of bots){
+      if(!readyToChat(b)||b.hold.chat||elapsed<b.hold.nextChat||busyRows.has(seatRow(b))||b.sipMix>.10)continue;
+      b.hold.nextChat=elapsed+2.4+audienceRandom()*4;
+      if(performing&&audienceRandom()>.24)continue;
+      const partner=nearbySeatmate(b,busyRows);
+      if(!partner)continue;
+      startSeatChat(b,partner);
+      nextSeatChat=elapsed+.72+audienceRandom()*.78;
+      break;
+    }
+  }
+  function sipPulse(age,duration){
+    return age>=0&&age<duration?Math.sin(Math.PI*age/duration)**2:0;
   }
 
   function conversationNod(age,speaking){
@@ -1158,35 +1249,36 @@
     let focus=cardSpots.vocal;
     let pitch=.019*Math.sin(elapsed*1.15+b.phase),lean=.026*Math.sin(elapsed*.64+b.phase);
 
+    let chatTurn=0,toast=null;
     if(seated){
-      let chat=hold.chat;
-      let partner=chat&&(chat.first===b?chat.second:chat.first);
-      if(chat&&(elapsed>=chat.until||talking||byId(partner.id)!==partner||
-        partner.hold?.chat!==chat||isTalking(partner))){
-        hold.chat=null;chat=null;partner=null;
-      }
-      if(!talking&&!chat&&!b.hasCup&&elapsed>=hold.nextChat){
-        hold.nextChat=elapsed+12+audienceRandom()*12;
-        if(!performing||audienceRandom()<.24){
-          partner=nearbySeatmate(b);
-          if(partner){
-            hold.chat=partner.hold.chat=chat={first:b,second:partner,start:elapsed,until:elapsed+3+audienceRandom()*3};
-            partner.hold.nextChat=elapsed+12+audienceRandom()*12;
-          }
-        }
-      }
+      const chat=hold.chat;
       b.status=chat?'和邻座低声聊天':b.hasCup?'坐着慢慢喝':performing?'坐着听歌':'坐着歇一会儿';
       if(chat){
-        focus=partner.root.position;
-        const age=elapsed-chat.start;
-        const speaking=(Math.floor(age/1.10)%2===0)===(chat.first===b);
-        pitch+=conversationNod(age,speaking);
+        const first=chat.first===b,age=elapsed-chat.start;
+        const finish=chat.until-chat.start;
+        const {lineEnd,replyAt,replyEnd,clink}=chat;
+        focus=(first?chat.second:chat.first).root.position;
+        const sayAt=first?.37:replyAt,sayEnd=first?lineEnd:replyEnd;
+        const ease=T.MathUtils.smoothstep;
+        chatTurn=ease(age,first?0:.52,first?.48:1.10)*(1-ease(age,finish-.48,finish));
+        const speaking=ease(age,sayAt,sayAt+.22)*(1-ease(age,sayEnd-.23,sayEnd));
+        const nod=sipPulse(age-(first?replyEnd+.14:lineEnd+.08),.50);
+        pitch+=(.048+.032*Math.sin((age-sayAt)*10))*speaking+.13*nod;
+        if(chat.sipper===b)b.sipMix=sipPulse(age-chat.sipAt,1.25);
+        if(clink&&chat.first.hasCup&&chat.second.hasCup){
+          const reach=ease(elapsed,clink.start+(first?0:.23),clink.contactAt)*
+            (1-ease(elapsed,clink.contactAt+.12,clink.contactAt+(first?.88:.67)));
+          if(reach>.001){
+            toast={point:clink.point,direction:clink.direction,side:first?-1:1,reach};
+            b.status='和邻座碰杯';
+          }
+        }
       }else if(!talking&&b.hasCup){
         const age=elapsed-hold.nextSip;
         if(age>1.65)hold.nextSip=elapsed+5+audienceRandom()*5;
-        else if(age>=0)b.sipMix=Math.sin(Math.PI*age/1.65)**2;
-        pitch+=.06*b.sipMix;
+        else b.sipMix=sipPulse(age,1.65);
       }
+      pitch+=.06*b.sipMix;
     }
     if(barChat){
       const members=barChat.members;
@@ -1203,7 +1295,7 @@
     const heading=Math.atan2(focus.x-point.x,focus.z-point.z);
     if(standing&&!talking)turnTo(b,heading,dt);
     const offset=yawDelta(b.root.rotation.y,heading);
-    if(seated&&hold.chat)lean+=.066*Math.sign(offset);
+    if(chatTurn)lean+=.078*Math.sign(offset)*chatTurn;
     if(!talking&&!hold.chat&&!barChat&&beat!=null&&b.ix%4!==1){
       const pulse=.5+.5*Math.cos(Math.PI*(beat+(b.ix%5)*.045));
       pitch+=.073*pulse**3;
@@ -1211,6 +1303,12 @@
     const amount=reduceMotion?.62:1;
     const relaxed=seated&&!performing&&!hold.chat&&!talking&&b.sipMix===0;
     let yaw=T.MathUtils.clamp(offset,-.36,.36),settle=0;
+    if(seated&&hold.chat){
+      const stage=cardSpots.vocal;
+      const stageOffset=yawDelta(b.root.rotation.y,Math.atan2(stage.x-point.x,stage.z-point.z));
+      yaw=T.MathUtils.lerp(T.MathUtils.clamp(stageOffset,-.36,.36)*.65,
+        T.MathUtils.clamp(offset,-.96,.96),chatTurn);
+    }
     if(relaxed){
       yaw*=.65;
       const gesture=quietSeatGesture(b,hold,passers);
@@ -1226,7 +1324,7 @@
       }
     }else if(seated)hold.gesture=null;
     const pose=b.audiencePose??={yaw:0,pitch:0,lean:0,settle:0};
-    pose.yaw=yaw*amount;pose.pitch=pitch*amount;pose.lean=lean*amount;pose.settle=settle*amount;
+    pose.yaw=yaw*amount;pose.pitch=pitch*amount;pose.lean=lean*amount;pose.settle=settle*amount;pose.toast=toast;
     return pose;
   }
 
@@ -1237,12 +1335,13 @@
     const performing=snd?.singing()||snd?.playingGuitar()||snd?.isBeating('beat');
     const beat=snd?.audienceBeat?.();
     tickBarChats();
+    tickSeatChats(performing,snd);
     const passers=!performing&&entered?bots.filter(b=>b.walk&&b.speed>.10):[];
     if(!performing&&player.root.visible&&player.speed>.10)passers.push(player);
     for(const b of bots){const talking=isTalking(b);
       if(b.seatMotion)advanceSeatMotion(b,dt);
       else if(!talking&&b.walk)advance(b,dt);
-      else if(!talking&&b.hold&&elapsed>b.hold.until&&(b.hold.kind!=='seat'||b.hasCup)){
+      else if(!talking&&b.hold&&elapsed>b.hold.until&&(b.hold.kind!=='seat'||(b.hasCup&&!b.hold.chat))){
         const kind=b.hold.kind;b.hold=null;
         if(kind==='ordering'){
           takeCup(b);barOrders.delete(b.id);findSeat(b);

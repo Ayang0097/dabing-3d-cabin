@@ -308,6 +308,25 @@ window.CabinCharacters = (() => {
   function updateVisualHeight(b){
     b.visualHeight=b.motion.position.y*b.model.scale.y+b.outfitHeight*b.motion.scale.y*b.seatedHeightScale;
   }
+  const cupTarget=new T.Vector3(),cupScale=new T.Vector3(),cupUpright=new T.Quaternion();
+  const cupShoulder=new T.Vector3(),cupGrip=new T.Vector3();
+  function poseClink(b,{point,direction,side,reach}){
+    const {cup,frame}=b;
+    frame.getWorldScale(cupScale);
+    // The rims meet at one point, with the centers offset by each cup's own radius.
+    const radius=.076*Math.max(cupScale.x,cupScale.z);
+    cupTarget.copy(point).addScaledVector(direction,side*radius);
+    cupTarget.y-=.074*cupScale.y;
+    cup.position.lerp(frame.worldToLocal(cupTarget),reach);
+    cup.quaternion.slerp(frame.getWorldQuaternion(cupUpright).invert(),reach);
+
+    b.clinkArm??=ell(frame,0,0,0,.039,1,.037,art.material(b.color));
+    b.clinkArm.visible=true;
+    const x=b.body.bounds.max.x*.62,y=-.113;
+    cupShoulder.set(x,y,b.body.front(x,y)-.04);
+    cupGrip.set(-.050,-.042,.023).applyQuaternion(cup.quaternion).add(cup.position);
+    poseArmSegment(b.clinkArm,cupShoulder,cupGrip);
+  }
   function animate(b,t,dt,guitarCue,serving,beating,kitCue,voiceCue,audience) {
     const pace=b.speed/b.walkSpeed;
     const seatPose=b.seatMotion?.seated??(b.seat==null&&!b.props.kit?0:1);
@@ -376,10 +395,12 @@ window.CabinCharacters = (() => {
       }
     }
     b.cup.visible=b.hasCup;
+    if(b.clinkArm)b.clinkArm.visible=false;
     if(b.hasCup){
       const sip=b.sipMix??seated*Math.pow((1+Math.sin(t*1.75+b.phase))/2,3);
       b.cup.position.set(.34-sip*.088-.10*b.benchMix,-.105+sip*.185,.365+sip*.10);
-      b.cup.rotation.z=-.10+sip*.35;
+      b.cup.rotation.set(0,0,-.10+sip*.35);
+      if(audience?.toast)poseClink(b,audience.toast);
     }
     if(b.props.guitar){
       poseGuitar(b.props.guitar,guitarCue,b.benchMix,breathe,dt);

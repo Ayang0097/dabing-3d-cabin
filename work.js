@@ -70,6 +70,12 @@ window.CabinOutfitModelsReady.then(() => {
     if(!sound||!ctx||!master)return;const osc=ctx.createOscillator(),env=ctx.createGain();osc.type=type;osc.frequency.setValueAtTime(freq,time);if(end)osc.frequency.exponentialRampToValueAtTime(end,time+len*.8);
     env.gain.setValueAtTime(.0001,time);env.gain.exponentialRampToValueAtTime(gain,time+.008);env.gain.exponentialRampToValueAtTime(.0001,time+len);osc.connect(env);env.connect(master);osc.start(time);osc.stop(time+len+.01);osc.onended=()=>{osc.disconnect();env.disconnect();};
   }
+  function clink(distance){
+    if(!sound||ctx?.state!=='running'||distance>=3.2)return;
+    const volume=.026*(1-distance/3.2)**1.35,now=ctx.currentTime;
+    tone(now,1270,.18,volume);
+    tone(now+.014,1920,.11,volume*.42);
+  }
   function unlock(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC||!sound)return;
     if(!ctx){try{ctx=new AC();master=ctx.createGain();master.gain.value=.55;master.connect(ctx.destination);}catch{return;}}
     ctx.resume().catch(()=>{});
@@ -763,7 +769,7 @@ window.CabinOutfitModelsReady.then(() => {
     deliverDrink=null;orderUntil=0;bartender=null;selectedDrink=null;sips=0;sipBtn.hidden=true;
     H.player.hasCup=false;H.player.cup.visible=false;H.player.sipMix=0;sipTime=0;
   }
-  window.CabinWork={render,unlock,tick,leave,setPaused,singing,playingGuitar,guitarCue,guitarStroke,kitCue,vocalCue,followingMusic,isBeating,audienceBeat,
+  window.CabinWork={render,unlock,tick,leave,clink,setPaused,singing,playingGuitar,guitarCue,guitarStroke,kitCue,vocalCue,followingMusic,isBeating,audienceBeat,
     isServing:id=>(!id||bartender?.id===id)&&!!deliverDrink};
   if(!publicSite)CabinGrokExchange.init();
   CabinCommunity.init();
