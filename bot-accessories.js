@@ -810,14 +810,16 @@ window.CabinBotAccessories = (() => {
   };
   // Whole-character textures contain both fabric and the green shell. Recolour
   // only green pixels so an existing Bot's selected colour is still respected.
-  function tintWholeLook(root, tint, animateEyes=false){
+  function tintWholeLook(root, tint, animateEyes=false, shellMaterial=null){
     const projected=root.userData.referenceProjection;
     const seamAtlas=root.userData.seamAtlas;
     const sideSwatch=root.userData.sideSwatch;
     const scan=root.userData.smoothScanFace;
     if(tint.getHexString()==='27d875'&&!animateEyes&&!projected&&!scan)return;
-    const target=tint.clone(), peak=Math.max(target.r,target.g,target.b,0.001);
-    target.multiplyScalar(1/peak);
+    // The texture stores lighting in its original green channel. Scale against
+    // that fixed reference, never the target's peak (which turns black into white).
+    const referenceGreen=new T.Color(CabinBotArt.palette.green).g;
+    const target=tint.clone().multiplyScalar(1/referenceGreen);
     root.traverse(part=>{
       if(!part.isMesh)return;
       const materials=Array.isArray(part.material)?part.material:[part.material];
@@ -829,6 +831,8 @@ window.CabinBotAccessories = (() => {
         }
         material.onBeforeCompile=shader=>{
           shader.uniforms.cabinBodyTint={value:target};
+          shader.uniforms.cabinBodyColor={value:tint.clone()};
+          shader.uniforms.cabinShellFinish={value:new T.Vector3(shellMaterial?.roughness??.39,shellMaterial?.emissiveIntensity??.22,(shellMaterial?.envMapIntensity??.46)/(material.envMapIntensity||1))};
           shader.uniforms.cabinNativeGreen={value:tint.getHexString()==='27d875'?1:0};
           shader.uniforms.cabinBlink={value:0};
           if(sideSwatch){
@@ -841,7 +845,7 @@ window.CabinBotAccessories = (() => {
           shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\ncabinWholePos = position;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <common>',
-            '#include <common>\nuniform vec3 cabinBodyTint;\nuniform float cabinNativeGreen;\nuniform float cabinBlink;\nvarying vec3 cabinWholePos;'+(sideSwatch?'\nuniform vec4 cabinSideSwatch;\nuniform float cabinSideNeck;':''));
+            '#include <common>\nuniform vec3 cabinBodyTint;\nuniform vec3 cabinBodyColor;\nuniform vec3 cabinShellFinish;\nuniform float cabinNativeGreen;\nuniform float cabinBlink;\nvarying vec3 cabinWholePos;'+(sideSwatch?'\nuniform vec4 cabinSideSwatch;\nuniform float cabinSideNeck;':''));
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
             (seamAtlas?`#ifdef USE_MAP
               float cabinU = clamp(vMapUv.x - step(0.5,vMapUv.x)*0.5,0.00064,0.49936);
@@ -858,10 +862,16 @@ window.CabinBotAccessories = (() => {
               diffuseColor.rgb = mix(diffuseColor.rgb,cabinSide,1.0-smoothstep(0.045,0.28,abs(cabinWholePos.z)));`:''}
             #endif\n`:'#include <map_fragment>\n')+'float cabinGreen = smoothstep(0.02, 0.12, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));\nvec3 cabinTinted = cabinBodyTint * diffuseColor.g;\ndiffuseColor.rgb = mix(diffuseColor.rgb, cabinTinted, cabinGreen * (1.0-cabinNativeGreen));'+
             (animateEyes?'\nvec2 eyePos = cabinWholePos.xy - (cabinWholePos.x < 0.11 ? vec2(-0.025,0.12) : vec2(0.25,0.21));\nfloat eyeShape = length(vec2((eyePos.x+eyePos.y*0.40)/0.15,eyePos.y/0.20));\nfloat eyelid = (1.0-smoothstep(0.85,1.05,eyeShape))*step(0.0,cabinWholePos.z)*cabinBlink;\nfloat line = (1.0-smoothstep(0.012,0.026,abs(eyePos.y)))*(1.0-smoothstep(0.07,0.11,abs(eyePos.x)));\nvec3 closedEye = mix(cabinBodyTint*0.38,vec3(0.95),line);\ndiffuseColor.rgb = mix(diffuseColor.rgb,closedEye,eyelid);':'') );
+          // Clothing needs its baked-light boost; exposed skin should use the
+          // same finish and environment response as the undressed Bot.
+          shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+            '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor,cabinShellFinish.x,cabinGreen);');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_maps>',
+            '#include <lights_fragment_maps>\niblIrradiance *= mix(1.0,cabinShellFinish.z,cabinGreen);\nradiance *= mix(1.0,cabinShellFinish.z,cabinGreen);');
           if(scan && source.normalMap)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
             '#include <normal_fragment_maps>\nnormal = normalize(mix(normal,nonPerturbedNormal,cabinGreen));');
           if(projected||animateEyes)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-            '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * '+(projected?'0.48':'0.24')+';');
+            '#include <emissivemap_fragment>\n totalEmissiveRadiance += mix(diffuseColor.rgb * '+(projected?'0.48':'0.24')+', cabinBodyColor * cabinShellFinish.y, cabinGreen);');
         };
         material.customProgramCacheKey=()=>[animateEyes,projected,!!(scan&&source.normalMap),seamAtlas?'seam-v2':'',!!sideSwatch,!!root.userData.sideGoldTrim].join('/');
         return material;
@@ -1025,7 +1035,7 @@ window.CabinBotAccessories = (() => {
         if(window.CabinExpressions?.clearBakedEyes(model,candidate))profile=candidate;
       }
       group.userData.bakedBlink=!profile&&shape==='star'&&outfit.clothes==='pinkGingham';
-      tintWholeLook(model,body.shell.material.color,group.userData.bakedBlink);
+      tintWholeLook(model,body.shell.material.color,group.userData.bakedBlink,body.shell.material);
       group.add(model);
     }
     for(const key of categories){
