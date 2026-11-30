@@ -15,7 +15,7 @@ css = (project / 'house.css').read_text()
 html = html.replace('<link rel="stylesheet" href="house.css">', '<style>\n' + css + '\n</style>')
 audio = {
     song.stem: 'data:audio/mpeg;base64,' + base64.b64encode(song.read_bytes()).decode('ascii')
-    for song in [project / 'audio' / 'san-yue-san.mp3']
+    for song in sorted((project / 'audio').glob('*.mp3'))
 }
 textures = {
     tex.name: 'data:image/webp;base64,' + base64.b64encode(tex.read_bytes()).decode('ascii')

@@ -39,7 +39,7 @@ window.CabinGrokTransfer = (() => {
         const {guitar,voice}=bot.props;
         const songbook = songs.map(s => '《' + s.name + '》 · ' + s.info + (s.page?' '+s.page:'')).join('。');
         const playGuitar = '想听吉他时，用音频工具或 Python 标准库生成一段短木吉他伴奏，按 C、G、Am、F 顺序扫弦并交付 WAV。';
-        const sing = '按这份歌单介绍曲名和演唱者。' + songbook + '。已附录音的曲目可以点播。有链接的曲目可在网易云音乐收听。';
+        const sing = '按这份歌单介绍曲名和演唱者。' + songbook + '。已附录音的曲目可以在小屋点播。有链接的曲目可以打开对应音乐平台。';
         return {
           title:guitar&&voice?'木吉他与小屋点唱':voice?'小屋点唱':'木吉他试奏',
           method:(guitar?playGuitar:'')+(voice?sing:''),

@@ -66,6 +66,7 @@
   border:0;border-bottom:1px solid var(--drawer-rule);background:transparent;text-align:left;
 }
 .roster-row {padding-inline:5px}
+a.choice {color:inherit;text-decoration:none}
 .roster-row:hover,.choice:hover {background:var(--drawer-hover)}
 .row-main {flex:1;min-width:0;overflow-wrap:anywhere}
 .row-main b,.choice b {font-size:15px;display:block;font-weight:580}

@@ -8,8 +8,18 @@ window.CabinOutfitModelsReady.then(() => {
     // The bundled recording enters its 84 BPM groove at 7.179 seconds and ends it before the fade.
     {id:'san-yue-san',name:'三月三',info:'简四月',duration:234,file:'audio/san-yue-san.mp3',drumGrid:{first:7.179,bpm:84,halfBeats:603}},
     {id:'huang-hou-zhen',name:'皇后镇',info:'宋钊',duration:235,page:'https://music.163.com/song?id=33166521',
-      stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3'}
+      stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3'},
+    {id:'lane-breeze',name:'巷口晚风',info:'小屋原创短曲',duration:36,file:'audio/lane-breeze.mp3',scheduled:true},
+    {id:'firelight',name:'炉边来信',info:'小屋原创短曲',duration:26.5,file:'audio/firelight.mp3',scheduled:true},
+    {name:'陪我到可可西里去看海',info:'大冰',platform:'汽水音乐',page:'https://www.qishui.com/share/track?track_id=7096143920429533192'},
+    {name:'凌晨三点',info:'陈硕子',platform:'Apple Music',page:'https://music.apple.com/us/song/1676887479'},
+    {name:'当我要走的时候',info:'陈硕子',platform:'Apple Music',page:'https://music.apple.com/us/album/1651982336'},
+    {name:'雪人',info:'宋钊',platform:'汽水音乐',page:'https://www.qishui.com/share/track?track_id=6727434191182497793'},
+    {name:'佳佳',info:'张晏铭',platform:'汽水音乐',page:'https://www.qishui.com/share/track?track_id=7096144090525337613'},
+    {name:'那个人（南京现场）',info:'王一鸣',platform:'汽水音乐',page:'https://www.qishui.com/share/track?track_id=7094286009512232974'}
   ];
+  const scheduledSongs=songs.filter(song=>song.scheduled),performanceInterval=10*60*1000;
+  let lastPerformanceSlot=null;
   const drinks=[
     {name:'自接梅子酒',place:'丽江',desc:'梅香微酸，倒进小陶杯。',color:0xb77a57},
     {name:'瓶装豆奶',place:'无酒精',desc:'不开酒，也有一瓶豆奶可以慢慢喝。',color:0xe7c694},
@@ -96,7 +106,7 @@ window.CabinOutfitModelsReady.then(() => {
     }
     audio.muted=!sound;$('soundText').textContent=sound?'声音开':'声音关';$('sound').classList.toggle('muted',!sound);$('sound').setAttribute('aria-label',sound?'关闭声音':'打开声音');$('sound').setAttribute('aria-pressed',String(sound));}
   $('sound').classList.add('muted');$('sound').onclick=()=>setSound(!sound);
-  function songTime(seconds){return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');}
+  function songTime(seconds){return Math.floor(seconds/60)+':'+String(Math.floor(seconds)%60).padStart(2,'0');}
   function songPlaying(){return songLoad?.play??!audio.paused;}
   function pauseTrack(){
     if(songLoad)songLoad.play=false;
@@ -132,20 +142,25 @@ window.CabinOutfitModelsReady.then(() => {
   function clearSong(){
     songLoad=null;track=null;singer=null;syncMusic();refreshMusic();
   }
-  async function playSong(id,performer){
+  async function playSong(id,performer,scheduledAt=null){
     const s=songs.find(s=>s.id===id),embedded=window.CabinMedia?.[id];
     const published=window.CabinPublication?.songFiles?.[id];
     const source=s&&(embedded||published?.url||s.file||s.stream);
     if(!source||!performer?.props.voice)return;
-    stopBeat();stopGuitar();setSound(true);
-    if(track===s&&singer===performer&&songLoad){
-      songLoad.play=true;syncMusic();refreshMusic();return;
+    stopBeat();stopGuitar();
+    if(scheduledAt===null){
+      lastPerformanceSlot=Math.floor(Date.now()/performanceInterval);
+      setSound(true);
     }
+    if(track===s&&singer===performer&&songLoad){
+      songLoad.play=true;songLoad.scheduledAt=scheduledAt;syncMusic();refreshMusic();return;
+    }
+    let startWhenReady=true;
     if(track!==s||singer!==performer||audio.error){
       songLoad=null;track=s;singer=performer;
       const asset=s.file&&!embedded&&/^https?:$/.test(location.protocol)?bundledSong(source,published?.bytes):null;
       if(asset&&!asset.url){
-        const load={play:true};
+        const load={play:true,scheduledAt};
         songLoad=load;
         audio.pause();audio.removeAttribute('src');audio.load();
         syncMusic();refreshMusic();
@@ -155,10 +170,16 @@ window.CabinOutfitModelsReady.then(() => {
           return;
         }
         if(songLoad!==load)return;
+        scheduledAt=load.scheduledAt;startWhenReady=load.play;
         songLoad=null;audio.src=asset.url;
-        if(!load.play){syncMusic();refreshMusic();return;}
       }else audio.src=asset?.url||source;
     }
+    if(scheduledAt!==null){
+      const offset=Math.max(0,(Date.now()-scheduledAt)/1000);
+      if(offset>=s.duration){clearSong();return;}
+      audio.currentTime=offset;
+    }
+    if(!startWhenReady){syncMusic();refreshMusic();return;}
     try{await audio.play();if(track===s&&singer===performer&&!audio.paused){H.notify('正在播放 '+s.info+'《'+s.name+'》',true);syncMusic();}}
     catch(error){
       if(error.name==='AbortError'||track!==s||singer!==performer)return;
@@ -180,6 +201,17 @@ window.CabinOutfitModelsReady.then(() => {
   $('pauseSong').onclick=pauseSong;
   audio.onended=()=>{if(!track)return;H.notify(singer.name+' 唱完了《'+track.name+'》',true);clearSong();};
   audio.ontimeupdate=audio.onwaiting=audio.onplaying=syncMusic;
+  function checkScheduledPerformance(){
+    if(!H.entered()||!sound||document.hidden)return;
+    const now=Date.now(),slot=Math.floor(now/performanceInterval);
+    if(lastPerformanceSlot===slot)return;
+    const startsAt=slot*performanceInterval;
+    const song=scheduledSongs[slot%scheduledSongs.length];
+    if(now-startsAt>=song.duration*1000-1000)return;
+    lastPerformanceSlot=slot;
+    if(songPlaying()||songLoad||guitarDemo||kitPlayback||nextBeat)return;
+    playSong(song.id,H.byId('vocal'),startsAt);
+  }
   function setPaused(paused){
     if(paused){
       resumeSong=songPlaying();
@@ -475,12 +507,16 @@ window.CabinOutfitModelsReady.then(() => {
     if(bot.props.guitar||bot.props.voice){
       const {guitar,voice}=bot.props;
       const guitarAction=guitarDemo?.performer===bot?'停下吉他':'弹一段吉他';
-      const intro=guitar&&voice?'听一段吉他，或点一首民谣。':voice?'点一首民谣。':'听'+name+'弹一段木吉他。';
+      const intro=voice?'每逢整点及每 10 分钟有一首自动演唱，打开声音即可收听。':'听'+name+'弹一段木吉他。';
       const trial=guitar?'<button class="act" data-act="guitar">'+guitarAction+'</button>':'';
       const playlist=voice?songs.map((s,i)=>{
-        const detail=s.info+(s.duration?' · '+songTime(s.duration):'')+(s.stream?' · 联网播放':'');
+        const detail=esc(s.info)+(s.duration?' · '+songTime(s.duration):'')+
+          (s.scheduled?' · 自动轮唱':s.platform?' · '+esc(s.platform):s.stream?' · 联网播放':'');
         const action=singer===bot&&track===s&&songPlaying()?'暂停 Ⅱ':'点唱 ▷';
-        return '<button class="choice" data-song="'+s.id+'"><span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span><em>'+action+'</em></button>';
+        const label='<span class="songnum">'+String(i+1).padStart(2,'0')+'</span><span class="row-main"><b>'+esc(s.name)+'</b><small>'+detail+'</small></span>';
+        return s.platform
+          ?'<a class="choice" href="'+esc(s.page)+'" target="_blank" rel="noopener noreferrer">'+label+'<em>去平台听 ↗</em></a>'
+          :'<button class="choice" data-song="'+s.id+'">'+label+'<em>'+action+'</em></button>';
       }).join(''):'';
       return '<p>'+intro+'</p>'+trial+playlist;
     }
@@ -757,7 +793,7 @@ window.CabinOutfitModelsReady.then(() => {
       H.player.sipMix=Math.sin(Math.PI*left);
       if(!left&&!selectedDrink)H.player.hasCup=false;
     }
-    if(frameClock>.85){frameClock=0;if(!H.drawer())return;
+    if(frameClock>.85){frameClock=0;checkScheduledPerformance();if(!H.drawer())return;
       if(H.drawer()==='roster')for(const el of body.querySelectorAll('[data-status]')){
         const status=H.byId(el.dataset.status).status;if(el.textContent!==status)el.textContent=status;
       }
