@@ -400,13 +400,14 @@
     startSeatMotion(b,s,{x,z},false);
     return true;
   }
-  function strollDestination(b,entry){
+  function strollDestination(b,entry,acceptable){
     const start=Math.floor(Math.random()*arrivalPoints.length);
     let shortStep=null;
     for(let i=0;i<arrivalPoints.length;i++){
       const point=arrivalPoints[(start+i)%arrivalPoints.length];
       const distance=Math.hypot(point.x-entry.x,point.z-entry.z);
       if(distance<.60||distance>2.7||(shortStep&&distance<1.1)||inStageAisle(point))continue;
+      if(acceptable&&!acceptable(point))continue;
       if(!nav.clear(point.x,point.z,b.routeRadius+.08)||!nav.segment(entry,point,b.routeRadius))continue;
       if(blocker(b,entry,point,b.standingRadius)||alreadyHeadingThere(b,point))continue;
       if(distance>=1.1)return point;
@@ -530,11 +531,12 @@
       if(!path)continue;
       const status=b.returnSeat?'回原来的座位':'去'+s.label;
       if(walk(b,path.at(-1),()=>{if(!beginSitting(b,s))abandon(b);},status,path)){
-        s.reserved=b.id;b.targetSeat=s;return;
+        s.reserved=b.id;b.targetSeat=s;return true;
       }
     }
     b.status=free.length?'等过道空一点':'在旁边等座';
     b.hold={kind:'idle',until:elapsed+4+Math.random()*4};
+    return false;
   }
   function alreadyHeadingThere(b,goal){
     return bots.some(o=>o!==b&&o.walk&&Math.hypot(o.walk.goal.x-goal.x,o.walk.goal.z-goal.z)<b.radius+o.radius+.08);
@@ -741,6 +743,10 @@
   // Fill the room in a dispersed order. Keep a clear aisle from the front door
   // and leave standing room at the counter, stage and exhibit viewing points.
   const arrivalPoints=[];
+  const barChats=[
+    [{x:3.12,z:-.63},{x:3.64,z:-.43}],
+    [{x:6.13,z:-.75},{x:6.17,z:-.15},{x:5.68,z:-.38}],
+  ].map(spots=>({spots,members:[],startedAt:null,joinUntil:null}));
   const visitPoints=[...Object.values(cardSpots),...barSpots,...room.exhibits.map(e=>({x:e.from[0],z:e.from[1]}))];
   function reservedFloor(x,z){
     return (Math.abs(x-landing.x)<.58&&z>-.8)||visitPoints.some(p=>Math.hypot(p.x-x,p.z-z)<.52);
@@ -770,7 +776,8 @@
       if(player.seatMotion&&crossesOccupant(player,p,p,radius,.02))return false;
       for(const b of bots){
         const centre=b.root.position,clearance=radius+b.radius+.018;
-        if(crossesOccupant(b,p,p,radius,.018))return false;
+        if(b===guest)continue;
+      if(crossesOccupant(b,p,p,radius,.018))return false;
         if(b.walk&&!nav.misses(centre,{x:centre.x+(b.vx||0)*.35,z:centre.z+(b.vz||0)*.35},p.x,p.z,clearance))return false;
       }
       return !!nav.route(p,landing,walkRadius);
@@ -797,6 +804,60 @@
     }
     return null;
   }
+  function placeAtBarChat(b,group){
+    if(group.startedAt!=null||group.members.length>=group.spots.length)return false;
+    const spot=guestSpawn(b,false,group.spots);
+    if(!spot)return false;
+
+    const focus=group.spots.find(point=>point!==spot);
+    b.x=spot.x;b.z=spot.z;b.root.position.set(spot.x,0,spot.z);
+    b.root.rotation.y=Math.atan2(focus.x-spot.x,focus.z-spot.z);
+    b.status='在吧台边等同伴';
+    b.hold={kind:'barChat',group,spot,until:Infinity};
+    group.members.push(b);
+    if(b.hit)contacts.track(b);
+    return true;
+  }
+  function leaveBarChat(b){
+    if(findSeat(b))return;
+    const point=strollDestination(b,b.root.position,p=>barChats.every(group=>
+      group.spots.every(s=>Math.hypot(s.x-p.x,s.z-p.z)>.65)));
+    if(point){
+      walk(b,point,()=>{
+        b.status='在旁边等座';
+        b.hold={kind:'listen',until:elapsed+5+audienceRandom()*4};
+      },'走到旁边等座',[point]);
+    }else b.hold.kind='barChatExit';
+  }
+  function tickBarChats(){
+    if(!entered)return;
+    for(const group of barChats){
+      const members=group.members.filter(bot=>{
+        const hold=bot.hold;
+        if(hold?.group!==group||byId(bot.id)!==bot)return false;
+        const p=bot.root.position;
+        if(Math.hypot(p.x-hold.spot.x,p.z-hold.spot.z)<.55)return true;
+        hold.until=elapsed;
+        return false;
+      });
+      group.members=members;
+      if(!members.length){
+        group.startedAt=null;group.joinUntil=null;
+        continue;
+      }
+      if(group.startedAt!=null){
+        if(members.length===1)members[0].hold.until=Math.min(members[0].hold.until,elapsed+.7);
+        continue;
+      }
+
+      group.joinUntil??=elapsed+3.5;
+      if(members.length<group.spots.length&&elapsed<group.joinUntil)continue;
+      group.startedAt=elapsed;
+      const duration=members.length>1?13+audienceRandom()*7:.7;
+      for(const [index,b] of members.entries())b.hold.until=elapsed+duration+index*1.1;
+    }
+  }
+
   function seatArrivingGuest(guest,preferNearest=false){
     const open=openGuestSeats(preferNearest?guest.root.position:null);
     const start=preferNearest?0:bots.length;
@@ -818,6 +879,7 @@
     const def=CabinBotCatalog.definition(record);
     const guest=CabinCharacters.make(new T.Group(),{...def,x:0,z:0},bots.length);
     fitCollision(guest);
+    if(!nearby&&(entered||entering)&&barChats.some(group=>placeAtBarChat(guest,group)))return guest;
     // Keep a few visitors along the edges, clear of the doors and the stage aisle.
     const preferStanding=!nearby&&(entered||entering)&&guest.ix%10===0&&
       bots.filter(b=>b.hold?.kind==='listen'&&!b.returnSeat).length<6;
@@ -1021,6 +1083,7 @@
   }
   for(const b of bots){
     if(cardSpots[b.id]||b.seat!=null)continue;
+    if(placeAtBarChat(b,barChats[0]))continue;
     if(!seatArrivingGuest(b,true))b.hold={kind:'idle',until:1.5+b.ix*.8};
   }
   const waitingGuests=CabinBotCatalog.all();
@@ -1046,10 +1109,14 @@
     });
   }
 
+  function conversationNod(age,speaking){
+    return speaking?.042*Math.sin(age*9):.048*(.5+.5*Math.sin(age*4.8));
+  }
   function audiencePose(b,talking,performing,beat,dt){
     const hold=b.hold;
     const seated=hold?.kind==='seat'&&b.seat!=null;
-    const standing=hold?.kind==='listen';
+    const barChat=hold?.kind==='barChat'?hold.group:null;
+    const standing=hold?.kind==='listen'||barChat;
     b.sipMix=0;
     if(!entered||b.seatMotion||b.walk||(!seated&&!standing))return null;
 
@@ -1079,7 +1146,7 @@
         focus=partner.root.position;
         const age=elapsed-chat.start;
         const speaking=(Math.floor(age/1.10)%2===0)===(chat.first===b);
-        pitch+=speaking?.042*Math.sin(age*9):.048*(.5+.5*Math.sin(age*4.8));
+        pitch+=conversationNod(age,speaking);
       }else if(!talking&&b.hasCup){
         const age=elapsed-hold.nextSip;
         if(age>1.65)hold.nextSip=elapsed+5+audienceRandom()*5;
@@ -1087,12 +1154,23 @@
         pitch+=.06*b.sipMix;
       }
     }
+    if(barChat){
+      const members=barChat.members;
+      b.status=members.length>1?'在吧台边站着聊天':'在吧台边等同伴';
+      if(members.length>1){
+        const age=elapsed-(barChat.startedAt??elapsed);
+        const speaker=members[Math.floor(age/1.25)%members.length];
+        const listener=members[(members.indexOf(b)+1)%members.length];
+        focus=(b===speaker?listener:speaker).root.position;
+        pitch+=conversationNod(age,b===speaker);
+      }
+    }
     if(talking)focus=pos;
     const heading=Math.atan2(focus.x-point.x,focus.z-point.z);
     if(standing&&!talking)turnTo(b,heading,dt);
     const offset=yawDelta(b.root.rotation.y,heading);
     if(seated&&hold.chat)lean+=.066*Math.sign(offset);
-    if(!talking&&!hold.chat&&beat!=null&&b.ix%4!==1){
+    if(!talking&&!hold.chat&&!barChat&&beat!=null&&b.ix%4!==1){
       const pulse=.5+.5*Math.cos(Math.PI*(beat+(b.ix%5)*.045));
       pitch+=.073*pulse**3;
     }
@@ -1111,6 +1189,7 @@
     const snd=window.CabinWork;
     const performing=snd?.singing()||snd?.playingGuitar()||snd?.isBeating('beat');
     const beat=snd?.audienceBeat?.();
+    tickBarChats();
     for(const b of bots){const talking=isTalking(b);
       if(b.seatMotion)advanceSeatMotion(b,dt);
       else if(!talking&&b.walk)advance(b,dt);
@@ -1120,7 +1199,8 @@
           takeCup(b);barOrders.delete(b.id);findSeat(b);
         }else if(kind==='seat'){
           b.hasCup=false;b.status='坐着听歌';holdSeat(b);
-        }else findSeat(b);
+        }else if(kind==='barChat'||kind==='barChatExit')leaveBarChat(b);
+        else findSeat(b);
       }
       b.listening=talking||b.walk?.blockedAt!=null;
       if(talking)b.speed=0;
