@@ -37,6 +37,7 @@ dialog{width:min(510px,calc(100vw - 25px));background:#21392e;color:var(--cream)
 .teacher-room .room-frame{grid-row:2}
 .room-header h1{
   margin:0;
+  margin-inline-start:auto;
   font:700 clamp(23px,2.1vw,35px)/1.15 var(--display);
   letter-spacing:.06em;
   white-space:nowrap;
