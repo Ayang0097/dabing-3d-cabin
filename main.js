@@ -178,6 +178,7 @@
   function notify(msg,force=false){if(!entered||(!force&&elapsed-lastEvent<5))return;$('ambientEvent').textContent=msg;lastEvent=elapsed;}
   const barOrders=new Map(),barSpots=[{x:3.39,z:-1.39},{x:4.49,z:-1.39}];
   let nextDrinkTrip=90,nextSeatTrip=0;
+  const seatTripLimit=6;
   const inStageAisle=({x,z})=>x>-.78&&x<1.65&&z>-3.12&&z<1.10;
   function crossesOccupant(other,from,to,radius,margin){
     const p=other.root.position,clearance=radius+other.radius+margin,motion=other.seatMotion;
@@ -373,7 +374,7 @@
     notify(b.name+' 在'+s.label+'坐下了');
   }
   function holdSeat(b){
-    const duration=b.hasCup?18+Math.random()*10:24+Math.random()*34;
+    const duration=b.hasCup?18+Math.random()*10:18+Math.random()*16;
     b.hold={kind:'seat',until:elapsed+duration};
   }
   function startSeatMotion(b,seat,entry,rising,done){
@@ -398,18 +399,19 @@
   }
   function strollDestination(b,entry){
     const start=Math.floor(Math.random()*arrivalPoints.length);
+    let shortStep=null;
     for(let i=0;i<arrivalPoints.length;i++){
       const point=arrivalPoints[(start+i)%arrivalPoints.length];
       const distance=Math.hypot(point.x-entry.x,point.z-entry.z);
-      if(distance<1.1||distance>2.7||inStageAisle(point))continue;
+      if(distance<.60||distance>2.7||(shortStep&&distance<1.1)||inStageAisle(point))continue;
       if(!nav.clear(point.x,point.z,b.routeRadius+.08)||!nav.segment(entry,point,b.routeRadius))continue;
-      if(!blocker(b,entry,point,b.standingRadius)&&!alreadyHeadingThere(b,point))return point;
+      if(blocker(b,entry,point,b.standingRadius)||alreadyHeadingThere(b,point))continue;
+      if(distance>=1.1)return point;
+      shortStep=point;
     }
-    return null;
+    return shortStep;
   }
   function beginSeatTrip(b,sound){
-    b.hold={kind:'seat',until:Math.max(elapsed,nextSeatTrip)+4+Math.random()*9};
-    if(!entered||elapsed<nextSeatTrip||cardSpots[b.id])return;
     const seat=room.seats[b.seat];
     const canOrder=elapsed>=nextDrinkTrip&&!barOrders.size&&!sound?.singing()&&
       !sound?.isServing('bar')&&openGuestSeats().length;
@@ -419,9 +421,9 @@
       destination=strollDestination(b,point);
       return !!destination;
     });
-    if(!entry)return;
+    if(!entry)return false;
     b.returnSeat=seat;
-    nextSeatTrip=elapsed+12+Math.random()*7;
+    b.returnSeatUntil=elapsed+(counter?45:26);
     if(counter){
       barOrders.set(b.id,counter);
       nextDrinkTrip=elapsed+90;
@@ -429,8 +431,33 @@
     }else{
       startSeatMotion(b,seat,entry,true,()=>walk(b,destination,()=>{
         b.status='停下来听歌';
-        b.hold={kind:'idle',until:elapsed+3+Math.random()*3};
+        b.hold={kind:'idle',until:elapsed+2.5+Math.random()*2};
       },'在屋里走走',[destination]));
+    }
+    return true;
+  }
+  function tickSeatTrips(sound){
+    if(!entered||elapsed<nextSeatTrip)return;
+    nextSeatTrip=elapsed+.45;
+    let active=0;
+    const ready=[];
+    for(const b of bots){
+      if(b.returnSeat)active++;
+      const hold=b.hold;
+      if(b.seat!=null&&hold?.kind==='seat'&&!b.hasCup&&!cardSpots[b.id]&&
+        elapsed>=hold.until&&elapsed>=(hold.retryAt??0)&&!isTalking(b))ready.push(b);
+    }
+    if(active>=seatTripLimit)return;
+
+    // Keep the original deadline when retrying a blocked aisle so later
+    // arrivals do not repeatedly take the earlier Bot's turn.
+    ready.sort((a,b)=>a.hold.until-b.hold.until||a.ix-b.ix);
+    for(const b of ready.slice(0,3)){
+      if(beginSeatTrip(b,sound)){
+        nextSeatTrip=elapsed+2.3+Math.random()*1.2;
+        return;
+      }
+      b.hold.retryAt=elapsed+3+Math.random()*3;
     }
   }
   function advanceSeatMotion(b,dt){
@@ -488,6 +515,10 @@
     return free;
   }
   function findSeat(b){
+    if(b.returnSeat&&elapsed>=b.returnSeatUntil){
+      if(b.returnSeat.reserved===b.id)b.returnSeat.reserved=null;
+      b.returnSeat=null;
+    }
     const free=b.returnSeat?[b.returnSeat]:openGuestSeats(b.root.position);
     const attempts=bots.length>=24?Math.min(4,free.length):free.length;
     for(let i=0;i<attempts;i++){
@@ -1000,14 +1031,12 @@
     for(const b of bots){const talking=isTalking(b);
       if(b.seatMotion)advanceSeatMotion(b,dt);
       else if(!talking&&b.walk)advance(b,dt);
-      else if(!talking&&b.hold&&elapsed>b.hold.until){
+      else if(!talking&&b.hold&&elapsed>b.hold.until&&(b.hold.kind!=='seat'||b.hasCup)){
         const kind=b.hold.kind;b.hold=null;
         if(kind==='ordering'){
           takeCup(b);barOrders.delete(b.id);findSeat(b);
         }else if(kind==='seat'){
-          if(b.hasCup){
-            b.hasCup=false;b.status='坐着听歌';holdSeat(b);
-          }else beginSeatTrip(b,snd);
+          b.hasCup=false;b.status='坐着听歌';holdSeat(b);
         }else findSeat(b);
       }
       b.listening=talking||b.walk?.blockedAt!=null;
@@ -1018,6 +1047,7 @@
         (b.id==='bar'&&barOrders.size>0)||!!snd?.isServing(b.id),!!snd?.isBeating(b.id),
         b.props.kit?snd?.kitCue(b.id):null,b.props.voice?snd?.vocalCue(b.id):null);
     }
+    tickSeatTrips(snd);
     // A later walker may have nudged an earlier one. Use the final positions
     // for both next frame's motion prediction and this frame's click targets.
     for(const b of bots){
