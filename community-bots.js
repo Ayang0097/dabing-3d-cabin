@@ -6,6 +6,7 @@ window.CabinCommunity = (() => {
   const ownKey='folkhouse-my-shared-bots-v1';
   const ownerPrefix='folkhouse-shared-owner-v1:';
   let newest = [], featured = null;
+  let roomOpen = false, polling = false, pollTimer, rosterLoaded = false, rosterRevision = 0;
 
   function savedSubmissions(){
     try{
@@ -26,6 +27,12 @@ window.CabinCommunity = (() => {
     }catch{}
   }
 
+  function updatePublished(bot) {
+    rosterRevision++;
+    newest = [bot, ...newest.filter(item => item.id !== bot.id)];
+    if (featured?.id === bot.id) featured = bot;
+  }
+
   async function request(path) {
     const response = await fetch(endpoint + path, {
       cache:'no-cache', signal:AbortSignal.timeout(6_000),
@@ -44,8 +51,7 @@ window.CabinCommunity = (() => {
     if(!response.ok)throw new Error(result?.error||'未能保存，请稍后重试。');
     const bot=result.bot;
     if(!CabinBotCatalog.fromCommunity(bot))throw new Error('共享服务返回的 Bot 资料无效。');
-    newest=[bot,...newest.filter(item=>item.id!==bot.id)];
-    if(featured?.id===bot.id)featured=bot;
+    updatePublished(bot);
     await sync();
     return bot;
   }
@@ -73,20 +79,91 @@ window.CabinCommunity = (() => {
     if(!ownerKey)throw new Error('这位 Bot 没有可用的创建者凭据。');
     const response=await fetch(endpoint+'/'+bot.id,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({shared:true,ownerKey,revision:bot.revision}),signal:AbortSignal.timeout(12_000)});
     const result=await response.json();if(!response.ok||!result.deleted)throw new Error(result.error||'删除失败，请重试。');
+    rosterRevision++;
     newest=newest.filter(item=>item.id!==bot.id);if(featured?.id===bot.id)featured=null;
     const saved=JSON.parse(localStorage.getItem(ownKey)||'[]');localStorage.setItem(ownKey,JSON.stringify((Array.isArray(saved)?saved:[]).filter(item=>item.id!==bot.id)));
     localStorage.removeItem(ownerPrefix+bot.id);sync();return true;
   }
 
-  let syncRevision=0;
-  async function sync() {
+  let syncRevision=0, latestSync;
+  function sync() {
     const revision=++syncRevision;
     const free=Cabin.capacity-Cabin.bots.filter(bot=>!bot.community).length;
     const ordered=featured?[featured,...newest.filter(bot=>bot.id!==featured.id)]:newest;
     const records=ordered.slice(0,Math.max(free,featured?1:0));
-    await window.CabinModelLoader?.outfits(records);
-    if(revision!==syncRevision)return;
-    Cabin.syncCommunityBots(records, featured?.id);
+    const featuredId=featured?.id;
+    latestSync=(async()=>{
+      await window.CabinModelLoader?.outfits(records);
+      if(revision!==syncRevision)return latestSync;
+      Cabin.syncCommunityBots(records, featuredId);
+    })();
+    return latestSync;
+  }
+
+  function applyRoster(profiles, partial, featuredAtStart) {
+    const ordered = [...profiles.values()];
+    if (partial) ordered.push(...newest.filter(bot => !profiles.has(bot.id)));
+    newest = ordered.slice(0, Cabin.capacity);
+    if (featured) {
+      const current = profiles.get(featured.id);
+      if (current && (current.revision ?? 0) >= (featured.revision ?? 0)) featured = current;
+      else if (!current && !partial && featured === featuredAtStart) featured = null;
+    }
+    return sync();
+  }
+
+  async function poll() {
+    clearTimeout(pollTimer);
+    if (!roomOpen || document.hidden || polling) return;
+    polling = true;
+    const revision = rosterRevision, featuredAtStart = featured, profiles = new Map();
+    let delay = 5_000;
+    try {
+      let cursor = null;
+      try {
+        do {
+          const page = await request(cursor === null ? '' : '?before=' + cursor);
+          if (!roomOpen || document.hidden || revision !== rosterRevision) return;
+          if (!Array.isArray(page.bots)) throw new Error('投稿名册格式无效。');
+          for (const profile of page.bots) {
+            if (!CabinBotCatalog.fromCommunity(profile)) continue;
+            const previous = profiles.get(profile.id);
+            if (!previous || (profile.revision ?? 0) > (previous.revision ?? 0)) profiles.set(profile.id, profile);
+          }
+          if (!rosterLoaded && cursor === null && profiles.size && page.next) {
+            // The first page can enter while the older pages are still loading.
+            applyRoster(profiles, true).catch(() => {});
+          }
+          const next = page.next == null ? null : Number(page.next);
+          if (next !== null && (!Number.isSafeInteger(next) || next < 1 || (cursor !== null && next >= cursor))) {
+            throw new Error('投稿名册分页无效。');
+          }
+          cursor = next;
+        } while (cursor !== null && profiles.size < Cabin.capacity);
+      } catch {
+        if (roomOpen && !document.hidden && revision === rosterRevision && profiles.size) await applyRoster(profiles, true);
+        return;
+      }
+      await applyRoster(profiles, cursor !== null, featuredAtStart);
+      rosterLoaded = true;
+      delay = publication ? 45_000 : 5_000;
+    } catch {
+      // A failed sync is retried on the next poll while the current scene stays available.
+    } finally {
+      polling = false;
+      if (roomOpen && !document.hidden) pollTimer = setTimeout(poll, delay);
+    }
+  }
+
+  function enterRoom() {
+    if (!enabled) return;
+    roomOpen = true;
+    return poll();
+  }
+
+  function leaveRoom() {
+    roomOpen = false;
+    clearTimeout(pollTimer);
   }
 
   async function visit(profile) {
@@ -96,6 +173,7 @@ window.CabinCommunity = (() => {
     if (featured?.id === profile.id && (featured.revision ?? 0) > (profile.revision ?? 0)) profile = featured;
     featured = profile;
     await sync();
+    if (featured?.id !== profile.id) return;
     if (!Cabin.byId(profile.id)) {
       Cabin.toast(profile.name + '已在投稿名册里，过道空出来后可以再来见它。');
       return;
@@ -107,7 +185,7 @@ window.CabinCommunity = (() => {
   async function submissionSaved(bot) {
     if(!CabinBotCatalog.fromCommunity(bot))return false;
     rememberOwn(bot);
-    newest=[bot,...newest.filter(item=>item.id!==bot.id)];
+    updatePublished(bot);
     await visit(bot);
     return Boolean(Cabin.byId(bot.id));
   }
@@ -181,10 +259,11 @@ window.CabinCommunity = (() => {
       }catch{}
     });
     if(!enabled)return;
-    // Public profiles are fetched when a visitor opens the catalogue or a Bot link.
     window.addEventListener('hashchange',openPermalink);
+    window.addEventListener('online',poll);
+    document.addEventListener('visibilitychange',poll);
     openPermalink();
   }
 
-  return {enabled, init, mount, createShared, editShared, deleteShared, owns, myBots, submissionSaved, refresh:sync};
+  return {enabled, init, enterRoom, leaveRoom, mount, createShared, editShared, deleteShared, owns, myBots, submissionSaved, refresh:sync};
 })();

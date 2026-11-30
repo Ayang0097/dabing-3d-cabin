@@ -8,8 +8,9 @@ const { webcrypto } = require('node:crypto');
 const source = name => readFileSync(path.join(__dirname, '..', name), 'utf8');
 const green = '#27d875';
 
-function openRoom(storage, hash = '') {
+function openRoom(storage, hash = '', load) {
   const requests = [], shown = [];
+  let scheduled;
   const localStorage = {
     get length() { return storage.size; },
     key: i => [...storage.keys()][i],
@@ -19,11 +20,18 @@ function openRoom(storage, hash = '') {
   const ctx = vm.createContext({
     localStorage, crypto: webcrypto, TextEncoder, URL, URLSearchParams, AbortSignal,
     location: { hash }, history: { replaceState() {} }, addEventListener() {},
-    fetch: async url => { requests.push(url); throw new Error('offline'); },
+    document: { hidden: false, addEventListener() {} },
+    setTimeout: callback => { scheduled = callback; },
+    clearTimeout: () => { scheduled = undefined; },
+    fetch: async url => {
+      requests.push(url);
+      if (!load) throw new Error('offline');
+      return { ok: true, json: async () => load(url) };
+    },
     CabinPublication: { botsEndpoint: '/api/community/bots' },
     CabinBotArt: { shapes: [{ value: 'orb', name: '圆球' }], colors: [{ value: green }] },
     CabinCharacters: { roles: [{ id: 'letter', job: '写信' }] },
-    Cabin: { capacity: 100, bots: [], syncCommunityBots: records => shown.push(...records), byId: id => shown.find(x=>x.id===id), showImportedBot() {}, toast() {} },
+    Cabin: { capacity: 100, bots: [], syncCommunityBots: records => shown.splice(0, shown.length, ...records), byId: id => shown.find(x=>x.id===id), showImportedBot() {}, toast() {} },
   });
   ctx.window = ctx;
   vm.runInContext(source('bot-outfit.js'), ctx);
@@ -31,7 +39,7 @@ function openRoom(storage, hash = '') {
   vm.runInContext(source('bot-catalog.js'), ctx);
   vm.runInContext(source('community-bots.js'), ctx);
   ctx.CabinCommunity.init();
-  return { catalog: ctx.CabinBotCatalog, community: ctx.CabinCommunity, requests, shown };
+  return { catalog: ctx.CabinBotCatalog, community: ctx.CabinCommunity, requests, shown, refresh: () => scheduled?.() };
 }
 
 test('entry and placement work on an offline connection with a configured public catalogue', async () => {
@@ -93,4 +101,35 @@ test('a just-submitted Bot remains discoverable and keeps its changed outfit aft
   const reopened=openRoom(storage);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(reopened.community.myBots().find(item=>item.id===id).outfit.clothes,'orbLeaf');
   assert.deepEqual(room.requests,[]);
+});
+
+test('entering the cabin brings in public submissions across multiple pages', async () => {
+  const posts = Array.from({length: 27}, (_, n) => ({
+    id: 'post-' + (n + 1).toString(16).padStart(32, '0'), v: 1, createdAt: n + 1,
+    name: '投稿伙伴 ' + (n + 1), shape: 'orb', color: green, instructions: '陪我聊天',
+  }));
+  let blockLaterPages = false;
+  const room = openRoom(new Map(), '', url => {
+    const cursor = Number(new URL(url, 'https://example.test').searchParams.get('before'));
+    if (cursor && blockLaterPages) throw new Error('temporary network failure');
+    const end = cursor ? cursor - 1 : posts.length;
+    const start = Math.max(0, end - 12);
+    return { bots: posts.slice(start, end).reverse(), next: start ? start + 1 : null };
+  });
+  assert.equal(room.requests.length, 0);
+  await room.community.enterRoom();
+  assert.deepEqual(room.requests, ['/api/community/bots', '/api/community/bots?before=16', '/api/community/bots?before=4']);
+  assert.deepEqual(room.shown.map(bot => bot.id), posts.slice().reverse().map(bot => bot.id));
+  blockLaterPages = true;
+  await room.refresh();
+  assert.equal(room.shown.length, 27);
+  blockLaterPages = false;
+  const removed = posts.shift();
+  posts.push({...removed, id: 'post-' + 'f'.repeat(32), createdAt: 28});
+  await room.refresh();
+  assert.equal(room.shown.length, 27);
+  assert(!room.shown.some(bot => bot.id === removed.id));
+  assert.equal(room.shown[0].id, posts.at(-1).id);
+  room.community.leaveRoom();
+  assert.equal(room.refresh(), undefined);
 });

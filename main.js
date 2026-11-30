@@ -1349,6 +1349,7 @@
     entering=true;doorProgress=0;doorShadowDirty=true;
     main.classList.add('entered');$('enter').disabled=true;$('entry').setAttribute('inert','');
     canvas.focus({preventScroll:true});
+    window.CabinCommunity?.enterRoom();
   }
   const pointer={id:null,x:0,y:0,lx:0,ly:0,moved:false};
   let hoverPoint=null,hoverDirty=false,lastHover=null,lastHoverTime=-Infinity,touchTap=null;
@@ -1505,6 +1506,7 @@
     player.travelX=player.travelZ=player.impact=0;player.touching=null;jumpSpeed=null;
     releaseCanvasPointer();clearKeys();
     entered=false;entering=false;framedExhibit=null;entranceExhibit=null;grokArrival=null;doorProgress=0;
+    window.CabinCommunity?.leaveRoom();
     pos.copy(opening.position);yaw=opening.yaw;pitch=opening.pitch;zoom=roomZoom;desiredLook=null;interactiveUntil=0;
     clearHover();
     main.classList.remove('entered','in-room');$('entry').hidden=false;$('entry').removeAttribute('inert');$('enter').disabled=false;$('playUI').hidden=true;$('player-location').hidden=true;
