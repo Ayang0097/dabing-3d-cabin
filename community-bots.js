@@ -109,7 +109,7 @@ window.CabinCommunity = (() => {
     rememberOwn(bot);
     newest=[bot,...newest.filter(item=>item.id!==bot.id)];
     await visit(bot);
-    return true;
+    return Boolean(Cabin.byId(bot.id));
   }
 
   async function openPermalink() {
