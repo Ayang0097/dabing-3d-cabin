@@ -177,7 +177,11 @@ function profileData(packet, saved) {
 
 function record(row) {
   const {ownerDigest,...data}=JSON.parse(row.data);
-  const submitterName = row.member_label?.replace(/^(?:学生|助教) [0-9]+ · /u, '').trim();
+  const label = row.member_label?.trim();
+  // The original keys had numbered placeholders until the owner sets a name.
+  const submitterName = label && !/^成员 [0-9]+$/.test(label)
+    ? label.replace(/^(?:学生|助教) [0-9]+ · /u, '').trim()
+    : '';
   return {...data, id:row.id, createdAt:row.created_at, revision:row.revision, submitterName:submitterName || undefined};
 }
 
@@ -382,6 +386,14 @@ async function manageMembers(env, payload) {
   }
   const memberId = payload.memberId;
   if (typeof memberId !== 'string' || !identifier.test(memberId)) throw new RequestError(400, '请选择成员。');
+  if (payload.action === 'rename') {
+    const label = readText(payload.label, '成员姓名或备注', 40);
+    const previousLabel = readText(payload.previousLabel, '原成员姓名或备注', 40);
+    const updated = await db.prepare('UPDATE OR IGNORE cabin_members SET label = ? WHERE id = ? AND label = ?')
+      .bind(label, memberId, previousLabel).run();
+    if (updated.meta.changes !== 1) throw new RequestError(409, '旧成员已更新，或新名字已经使用。');
+    return {member:{id:memberId, label}};
+  }
   if (payload.action === 'rotate') {
     const uploadKey = 'cabin_' + hex(crypto.getRandomValues(new Uint8Array(24)));
     const updated = await db.prepare('UPDATE cabin_members SET digest = ? WHERE id = ?')
