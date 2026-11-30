@@ -1270,6 +1270,7 @@
   $('drawer').style.setProperty('--drawer-wood',`url("${drawerWood}")`);
   let exhibitReturn=null;
   function openPanel(which,id){
+    if(which==='creator'){location.href=$('uploadBot').href;return;}
     if(publicSite&&which==='exchange')return;
     if(!entered&&which!=='origins'&&which!=='exhibit'&&which!=='exchange')return;
     if(which==='exhibit'&&!room.exhibits.some(e=>e.city===id))return;
@@ -1309,7 +1310,7 @@
       $('drawer').scrollTop=previous.scroll;
       $('drawerBody').querySelector('[data-story="'+previous.city+'"]')?.focus({preventScroll:true});
     }else{
-      (entered?canvas:$('uploadBot')).focus({preventScroll:true});
+      (entered?canvas:$('enter')).focus({preventScroll:true});
     }
   }
   $('exhibitClose').onclick=dismissExhibit;
@@ -1681,7 +1682,7 @@
         $('entry').hidden=true;$('playUI').hidden=false;$('player-location').hidden=false;
         if(grokArrival){const id=grokArrival;grokArrival=null;greetArrival(id);}
         else if(entranceExhibit){const city=entranceExhibit;entranceExhibit=null;visitExhibit(city);}
-        else notify('点「放入 Bot」添加伙伴，点地板可以走动。',true);
+        else notify('点「公开投稿」分享伙伴，点地板可以走动。',true);
       }
     }else if(entered){
       for(const {door,side} of room.doors)door.rotation.y=T.MathUtils.damp(door.rotation.y,side*.78,2.3,dt);

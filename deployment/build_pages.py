@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 DEPLOYMENT = ROOT / "deployment"
 LOCAL_SCRIPTS = {"grok-exchange.js"}
-UPLOAD_LINK = 'href="https://ayang0097.github.io/dabing-3d-cabin/upload.html" target="_blank" rel="noopener"'
-UPLOAD_SHARED_SCRIPTS = ("vendor/three.min.js", "kit.js", "bot-shapes.js", "bot-diy.js", "bot-outfit.js", "bot-face-profiles.js", "bot-expressions.js", "bot-drop-tailoring.js", "bot-drop-collection.js", "vendor/GLTFLoader-global.js", "bot-models.js", "bot-fitted.js", "bot-shared-wear.js", "bot-hat-fit.js", "bot-wings.js", "bot-accessories.js", "bot-packet.js")
+UPLOAD_LINK = 'href="https://ayang0097.github.io/dabing-3d-cabin/upload.html" rel="noopener"'
+UPLOAD_SHARED_SCRIPTS = ("vendor/three.min.js", "kit.js", "bot-shapes.js", "bot-diy.js", "bot-outfit.js", "bot-face-profiles.js", "bot-expressions.js", "bot-drop-tailoring.js", "bot-drop-collection.js", "vendor/GLTFLoader-global.js", "bot-models.js", "bot-fitted.js", "bot-shared-wear.js", "bot-hat-fit.js", "bot-wings.js", "bot-accessories.js", "bot-packet.js", "bot-wardrobe-ui.js", "vendor/GLTFExporter-global.js")
 UPLOAD_ASSETS = ("bot-api.js", "public-upload.js", "owner-bots.js", "upload.css", "upload-scene.webp")
 SITE_DIRECTORIES = ("audio", "textures", "exhibit-images", "classroom", "bot-models", "web-assets")
 
@@ -91,9 +91,13 @@ def build(output):
     config = json.dumps({"botsEndpoint": endpoint, "lazyModels": True, "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb")})
     (output / "site-config.js").write_text(f"window.CabinPublication = Object.freeze({config});\n", encoding="utf-8")
     copy2(ROOT / "house.css", output / "house.css")
+    for filename in UPLOAD_SHARED_SCRIPTS:
+        target = output / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copy2(ROOT / filename, target)
     for filename in upload_assets:
         copy2(DEPLOYMENT / filename, output / filename)
-    for filename in ("upload.html", "manage-upload.html"):
+    for filename in ("upload.html", "manage-upload.html", "wardrobe-picker.html"):
         page = (DEPLOYMENT / filename).read_text(encoding="utf-8")
         page = page.replace('href="house.css"', f'href="house.css?v={css_version}"')
         for asset, version in upload_versions.items():

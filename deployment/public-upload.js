@@ -105,6 +105,61 @@
       rear = false;
       updatePreview();
     }
+    let viewer;
+    const visual = $('visualWardrobe');
+    function closeViewer() {
+      if (!viewer) return;
+      const frame = viewer.querySelector('iframe');
+      // The isolated document owns its model/thumbnail caches and animation loop.
+      // Release its GPU context before removing the whole preview document.
+      try {
+        const previewRenderer = frame.contentWindow.CabinWardrobe?.scene().renderer;
+        previewRenderer?.dispose();
+        previewRenderer?.forceContextLoss();
+      } catch {}
+      viewer.remove();
+      viewer = null;
+      visual.focus();
+    }
+    visual.addEventListener('click', () => {
+      if (viewer) return;
+      viewer = document.createElement('dialog');
+      viewer.className = 'upload-visual-viewer';
+      viewer.setAttribute('aria-label', '可视化衣橱');
+      const frame = document.createElement('iframe');
+      frame.title = '可视化衣橱';
+      frame.src = './wardrobe-picker.html';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '关闭衣橱';
+      close.onclick = closeViewer;
+      viewer.append(close, frame);
+      document.body.append(viewer);
+      viewer.addEventListener('cancel', event => {event.preventDefault();closeViewer();});
+      viewer.showModal();
+    });
+    window.addEventListener('message', event => {
+      if (!viewer || event.source !== viewer.querySelector('iframe').contentWindow || event.origin !== location.origin) return;
+      if (event.data?.type === 'cabin-wardrobe-ready') {
+        event.source.postMessage({type:'cabin-wardrobe-open', appearance:{shape:botShape.value, color:form.elements.botColor.value, outfit:outfit.read()}}, location.origin);
+      }
+      if (event.data?.type === 'cabin-wardrobe-apply') {
+        outfit.set(CabinOutfit.normalize(event.data.outfit, botShape.value));
+        updatePreview();
+        closeViewer();
+      }
+      if (event.data?.type === 'cabin-wardrobe-close') closeViewer();
+      if (event.data?.type === 'cabin-wardrobe-error') {
+        closeViewer();
+        wardrobe.open = true;
+        setStatus('3D 衣橱暂时无法打开，可继续使用配件与表情选项换装。', true);
+      }
+    });
+    window.addEventListener('pagehide', event => {
+      closeViewer();
+      // Keep the small form preview usable after browser Back restores the page.
+      if (!event.persisted) {renderer?.dispose();renderer?.forceContextLoss();}
+    });
     return {set, read:outfit.read, preview:updatePreview};
   }
 

@@ -501,7 +501,7 @@ window.CabinOutfitModelsReady.then(() => {
       title('在场 '+H.bots.length+' / '+H.capacity+' 位 Bot','找一位 Bot');
       const community=CabinCommunity.enabled?'<button class="quiet" data-act="community">投稿名册</button>':'';
       const exchangeLabel=CabinCommunity.enabled?'Grok 双向迁移 ↔':'导入 Grok Bot';
-      const localActions='<button class="act" data-act="createBot">＋ 放入 Bot</button>'+(publicSite?'':'<button class="quiet" data-act="exchange">'+exchangeLabel+'</button>');
+      const localActions='<button class="act" data-act="createBot">＋ 公开投稿</button>'+(publicSite?'':'<button class="quiet" data-act="exchange">'+exchangeLabel+'</button>');
       const actions=localActions+community;
       body.innerHTML=(actions?'<div class="grok-actions roster-actions">'+actions+'</div>':'')+H.bots.map(b=>'<button class="roster-row" data-bot="'+esc(b.id)+'"><img class="portrait" src="'+esc(CabinCharacters.portrait(b.shape,b.color,b.outfit,b.name))+'" alt=""><span class="row-main"><b>'+esc(b.name)+' · '+esc(b.job)+'</b><small data-status="'+esc(b.id)+'">'+esc(b.status)+'</small></span><em>↗</em></button>').join('');
       if(H.waitingGuests.length){
@@ -540,33 +540,7 @@ window.CabinOutfitModelsReady.then(() => {
       title('在店伙伴',CabinCommunity.enabled||settings?'Grok 双向迁移':'导入 Grok Bot');
       CabinGrokExchange.mount(body,copyToClipboard,settings);
     }
-    else if(which==='creator'){
-      title('在店伙伴','放入 Bot');
-      CabinBotCreator.mount(body,async raw=>{
-        if(raw.imported){
-          const profile={...raw.imported,name:raw.name||raw.imported.name,shape:raw.shape,color:raw.color,outfit:raw.outfit};
-          const response=await H.importGrok(profile);
-          if(response.ok){if(response.bot)H.open('bot',response.bot.id);else H.open('roster');H.toast((response.bot?.name||response.record.name)+'已导入');}
-          return response;
-        }
-        if(raw.publish&&CabinCommunity.enabled){
-          const role=CabinCharacters.roles.find(item=>item.id===raw.skill);
-          const job=raw.skill==='external'?(raw.job||'外部助手'):(role?.guest??role)?.job;
-          const instructions=[raw.sharedInstructions,raw.instructions,raw.url?'Bot 网址：'+raw.url:''].filter(Boolean).join('\n\n')||'这是一位来到小屋的 Bot。';
-          try{
-            const bot=await CabinCommunity.createShared({name:raw.name||CabinBotCatalog.defaultName(raw.shape),job,instructions,externalUrl:raw.url||'',shape:raw.shape,color:raw.color,outfit:raw.outfit},raw.sharedRequestId);
-            if(H.byId(bot.id))H.open('bot',bot.id);else H.open('community');
-            H.toast(bot.name+'已创建，仅创建者可以编辑');return {ok:true};
-          }catch(error){return {ok:false,error:error.message};}
-        }
-        const response=H.createBot(raw);
-        if(response.ok){
-          if(response.bot){H.open('bot',response.bot.id);H.toast(response.bot.name+'已放入小屋');}
-          else{H.open('roster');H.toast(response.record.name+'已保存，在候场伙伴中可查看');}
-        }
-        return response;
-      },()=>H.open('roster'));
-    }
+    else if(which==='creator'){location.href=document.getElementById('uploadBot').href;return;}
     else if(which==='editShared'){
       const b=H.byId(id);if(!b?.community||!b.editable||!CabinCommunity.owns(id))return;
       title('仅创建者可编辑',b.name);

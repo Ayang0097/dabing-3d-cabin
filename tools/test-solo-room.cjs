@@ -75,8 +75,9 @@ test('old private and owned public Bots still open without contacting the live s
   assert.deepEqual(openRoom(storage, '#bot=' + owned.id).requests, ['/api/community/bots/' + owned.id]);
 });
 
-test('the main page exposes local placement and omits live client initialization', () => {
-  assert.match(source('index.html'), /data-open="creator"/);
+test('the main page routes submissions to the public form and omits live client initialization', () => {
+  assert.match(source('index.html'), /<nav class="dock"[^]*id="uploadBot"[^]*公开投稿/);
+  assert.doesNotMatch(source('index.html'), /data-open="creator"|放入 Bot/);
   assert.doesNotMatch(source('index.html'), /src="multiplayer\.js"|id="plazaToggle"|id="multiplayerOpen"/);
   assert.doesNotMatch(source('main.js'), /CabinMultiplayer|syncOnlinePlayers|requestName\(/);
 });
