@@ -1485,6 +1485,29 @@
     return hold.gesture=gesture;
   }
 
+  const musicListeners=new Set();
+  function canFollowMusic(b){
+    const {x,z}=b.root.position;
+    return b.root.visible&&!b.seatMotion&&!b.walk&&!b.sharedWalking&&
+      (b.hold?.kind==='seat'||b.hold?.kind==='listen')&&
+      x>-5.85&&x<2.4&&z> -2.45&&z<3.45;
+  }
+  function chooseMusicListeners(beat){
+    if(beat==null){musicListeners.clear();return;}
+    for(const b of musicListeners)if(!canFollowMusic(b))musicListeners.delete(b);
+    if(musicListeners.size>=7)return;
+
+    const candidates=bots.filter(canFollowMusic);
+    const total=Math.min(7,Math.ceil(candidates.length*.28));
+    if(musicListeners.size>=total)return;
+    const score=b=>Math.hypot(b.root.position.x+2.8,b.root.position.z+.80)+.9*((b.ix*37)%17)/17;
+    candidates.sort((a,b)=>score(a)-score(b));
+    for(const b of candidates){
+      musicListeners.add(b);
+      if(musicListeners.size>=total)break;
+    }
+  }
+
   function audiencePose(b,talking,performing,beat,dt,passers){
     const hold=b.hold;
     const seated=hold?.kind==='seat'&&b.seat!=null;
@@ -1545,9 +1568,13 @@
     if(standing&&!talking&&!b.sharedRoutine)turnTo(b,heading,dt);
     const offset=yawDelta(b.root.rotation.y,heading);
     if(chatTurn)lean+=.078*Math.sign(offset)*chatTurn;
-    if(!talking&&!hold.chat&&!barChat&&beat!=null&&b.ix%4!==1){
-      const pulse=.5+.5*Math.cos(Math.PI*(beat+(b.ix%5)*.045));
-      pitch+=.073*pulse**3;
+    if(!talking&&!hold.chat&&b.sipMix<.10&&beat!=null&&musicListeners.has(b)){
+      const offset=.02+(b.ix*7%11)*.014;
+      const accent=beat-offset-b.ix%2;
+      const pulse=.5+.5*Math.cos(Math.PI*accent);
+      const moreSway=b.ix%3===0,mix=.72+(b.ix*3%5)*.07;
+      pitch+=(moreSway?.080:.135)*mix*pulse**3;
+      lean+=(moreSway?.095:.057)*mix*Math.sin(Math.PI*.5*accent+(b.ix%4-1.5)*.20);
     }
     const amount=reduceMotion?.62:1;
     const relaxed=seated&&!performing&&!hold.chat&&!talking&&b.sipMix===0;
@@ -1582,6 +1609,7 @@
     const beat=snd?.audienceBeat?.();
     tickBarChats();
     tickSeatChats(performing,snd);
+    chooseMusicListeners(beat);
     const passers=!performing&&entered?bots.filter(b=>(b.walk||b.sharedWalking)&&b.speed>.10):[];
     if(!performing&&player.root.visible&&player.speed>.10)passers.push(player);
     for(const b of bots){const talking=isTalking(b);

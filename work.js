@@ -8,9 +8,14 @@ window.CabinOutfitModelsReady.then(() => {
     // The bundled recording enters its 84 BPM groove at 7.179 seconds and ends it before the fade.
     {id:'san-yue-san',name:'三月三',info:'简四月',duration:234,file:'audio/san-yue-san.mp3',drumGrid:{first:7.179,bpm:84,halfBeats:603}},
     {id:'huang-hou-zhen',name:'皇后镇',info:'宋钊',duration:235,page:'https://music.163.com/song?id=33166521',
-      stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3'},
-    {id:'lane-breeze',name:'巷口晚风',info:'小屋原创短曲',duration:36,file:'audio/lane-breeze.mp3',scheduled:true},
-    {id:'firelight',name:'炉边来信',info:'小屋原创短曲',duration:26.5,file:'audio/firelight.mp3',scheduled:true},
+      stream:'https://music.163.com/song/media/outer/url?id=33166521.mp3',audienceGrid:{first:2.385,bpm:100,end:230}},
+    {id:'lane-breeze',name:'巷口晚风',info:'小屋原创短曲',duration:36,file:'audio/lane-breeze.mp3',scheduled:true,
+      audienceGrid:{first:.016,bpm:105,end:34.8}},
+    {id:'firelight',name:'炉边来信',info:'小屋原创短曲',duration:26.5,file:'audio/firelight.mp3',scheduled:true,
+      // The recording shifts its timing between phrases. Use measured beats instead of a fixed tempo.
+      audienceBeats:[.08,.87,1.63,2.35,2.96,3.95,4.91,5.67,6.43,7.20,7.98,8.74,9.49,10.26,
+        11.04,11.83,12.60,13.38,14.14,15.06,15.88,16.50,17.30,18.11,18.86,19.62,20.24,21.14,
+        22.01,22.76,23.52,24.29,25.05]},
     {name:'陪我到可可西里去看海',info:'大冰',platform:'汽水音乐',page:'https://www.qishui.com/share/track?track_id=7096143920429533192'},
     {name:'凌晨三点',info:'陈硕子',platform:'Apple Music',page:'https://music.apple.com/us/song/1676887479'},
     {name:'当我要走的时候',info:'陈硕子',platform:'Apple Music',page:'https://music.apple.com/us/album/1651982336'},
@@ -370,13 +375,26 @@ window.CabinOutfitModelsReady.then(() => {
     const {first,bpm,halfBeats}=track.drumGrid;
     return gridCue(audio.currentTime-first,30/bpm,halfBeats);
   }
+  function beatAtTime(beats,time){
+    let before=0,after=beats.length-1;
+    if(time<beats[before]||time>=beats[after])return null;
+    while(after-before>1){
+      const middle=(before+after)>>1;
+      if(beats[middle]<=time)before=middle;
+      else after=middle;
+    }
+    return before+(time-beats[before])/(beats[after]-beats[before]);
+  }
   function audienceBeat(){
     if(guitarDemo)return (ctx.currentTime-guitarDemo.start)/(2*guitarStep);
     if(kitPlayback&&drummer?.id==='beat')return (ctx.currentTime-kitPlayback.start)/(2*kitPlayback.step);
-    if(!singing()||audio.seeking||audio.readyState<2||!track.drumGrid)return null;
-    const {first,bpm,halfBeats}=track.drumGrid;
-    const beat=(audio.currentTime-first)*bpm/60;
-    return beat>=0&&beat<halfBeats*.5?beat:null;
+    if(!singing()||audio.seeking||audio.readyState<3)return null;
+    const time=audio.currentTime;
+    if(track.audienceBeats)return beatAtTime(track.audienceBeats,time);
+    const grid=track.audienceGrid??track.drumGrid;
+    if(!grid)return null;
+    const {first,bpm,end,halfBeats}=grid;
+    return time>=first&&time<(end??first+halfBeats*30/bpm)?(time-first)*bpm/60:null;
   }
   function kitCue(id){
     if(kitPlayback){
