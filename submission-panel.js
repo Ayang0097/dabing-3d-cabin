@@ -21,7 +21,9 @@ window.CabinSubmission = (() => {
     if (!frame || event.source !== frame.contentWindow || event.origin !== new URL(frame.src).origin) return;
     if (event.data?.type === 'cabin-submission-fitting') drawer.classList.toggle('submission-fitting', !!event.data.open);
     if (event.data?.type === 'cabin-submission-close') Cabin.close();
-    if (event.data?.type === 'cabin-submission-saved') Cabin.toast('投稿已保存，你可以继续在小屋里逛。');
+    if (event.data?.type === 'cabin-submission-saved') {
+      CabinCommunity.submissionSaved(event.data.bot).then(ok=>{if(ok)Cabin.toast('投稿已保存，已为你打开 Bot 名片。');else Cabin.toast('投稿已保存，可在投稿名册中查找。');}).catch(()=>Cabin.toast('投稿已保存，可在投稿名册中查找。'));
+    }
   });
   return {mount, dispose};
 })();

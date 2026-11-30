@@ -18,12 +18,12 @@ function openRoom(storage, hash = '') {
   };
   const ctx = vm.createContext({
     localStorage, crypto: webcrypto, TextEncoder, URL, URLSearchParams, AbortSignal,
-    location: { hash }, addEventListener() {},
+    location: { hash }, history: { replaceState() {} }, addEventListener() {},
     fetch: async url => { requests.push(url); throw new Error('offline'); },
     CabinPublication: { botsEndpoint: '/api/community/bots' },
     CabinBotArt: { shapes: [{ value: 'orb', name: '圆球' }], colors: [{ value: green }] },
     CabinCharacters: { roles: [{ id: 'letter', job: '写信' }] },
-    Cabin: { capacity: 100, bots: [], syncCommunityBots: records => shown.push(...records), toast() {} },
+    Cabin: { capacity: 100, bots: [], syncCommunityBots: records => shown.push(...records), byId: id => shown.find(x=>x.id===id), showImportedBot() {}, toast() {} },
   });
   ctx.window = ctx;
   vm.runInContext(source('bot-outfit.js'), ctx);
@@ -31,7 +31,7 @@ function openRoom(storage, hash = '') {
   vm.runInContext(source('bot-catalog.js'), ctx);
   vm.runInContext(source('community-bots.js'), ctx);
   ctx.CabinCommunity.init();
-  return { catalog: ctx.CabinBotCatalog, requests, shown };
+  return { catalog: ctx.CabinBotCatalog, community: ctx.CabinCommunity, requests, shown };
 }
 
 test('entry and placement work on an offline connection with a configured public catalogue', async () => {
@@ -80,4 +80,17 @@ test('the main page routes submissions to the public form and omits live client 
   assert.doesNotMatch(source('index.html'), /data-open="creator"|放入 Bot/);
   assert.doesNotMatch(source('index.html'), /src="multiplayer\.js"|id="plazaToggle"|id="multiplayerOpen"/);
   assert.doesNotMatch(source('main.js'), /CabinMultiplayer|syncOnlinePlayers|requestName\(/);
+});
+
+
+test('a just-submitted Bot remains discoverable and keeps its changed outfit after reopening', async () => {
+  const storage=new Map(), room=openRoom(storage),id='post-'+'c'.repeat(32);
+  const bot={v:1,id,createdAt:123,revision:1,name:'投稿伙伴',job:'Grok 模板',instructions:'陪我聊天',shape:'orb',color:green,outfit:{clothes:'orbVelvet'}};
+  assert.equal(await room.community.submissionSaved(bot),true);
+  assert.equal(room.shown.find(item=>item.id===id).outfit.clothes,'orbVelvet');
+  const changed={...bot,revision:2,outfit:{clothes:'orbLeaf'}};
+  assert.equal(await room.community.submissionSaved(changed),true);
+  const reopened=openRoom(storage);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reopened.community.myBots().find(item=>item.id===id).outfit.clothes,'orbLeaf');
+  assert.deepEqual(room.requests,[]);
 });

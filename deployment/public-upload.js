@@ -480,6 +480,13 @@
         ? await request('bots/' + activeBot.id, payload, 'PATCH')
         : await request('bots', payload);
       if (/^post-[a-f0-9]{32}$/.test(result.bot?.id)) {
+        // Keep the returned server copy, including its saved appearance, so the
+        // same visitor can find this Bot again after reopening the room.
+        try {
+          const key='folkhouse-my-shared-bots-v1', saved=JSON.parse(localStorage.getItem(key)||'[]');
+          const list=Array.isArray(saved)?saved:[];
+          localStorage.setItem(key,JSON.stringify([result.bot,...list.filter(item=>item?.id!==result.bot.id)]));
+        } catch { /* The public post remains available through its link. */ }
         if (embedded) {
           if (editing) {
             activeBot = {...activeBot, ...result.bot};
@@ -487,7 +494,7 @@
             choice.selectedOptions[0].textContent = activeBot.name;
           }
           setStatus('已保存并公开，可以关闭侧栏继续逛小屋。');
-          notifyRoom({type:'cabin-submission-saved'});
+          notifyRoom({type:'cabin-submission-saved', bot:result.bot});
         } else {
           memberKey = '';
           location.replace('./#bot=' + result.bot.id);

@@ -104,6 +104,14 @@ window.CabinCommunity = (() => {
     Cabin.showImportedBot(profile.id);
   }
 
+  async function submissionSaved(bot) {
+    if(!CabinBotCatalog.fromCommunity(bot))return false;
+    rememberOwn(bot);
+    newest=[bot,...newest.filter(item=>item.id!==bot.id)];
+    await visit(bot);
+    return true;
+  }
+
   async function openPermalink() {
     const id = new URLSearchParams(location.hash.slice(1)).get('bot');
     if (!publicId.test(id)) return;
@@ -178,5 +186,5 @@ window.CabinCommunity = (() => {
     openPermalink();
   }
 
-  return {enabled, init, mount, createShared, editShared, deleteShared, owns, myBots, refresh:sync};
+  return {enabled, init, mount, createShared, editShared, deleteShared, owns, myBots, submissionSaved, refresh:sync};
 })();
