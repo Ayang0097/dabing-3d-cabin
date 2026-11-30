@@ -7,7 +7,7 @@ window.makeCabinContacts=function(nav,bots,player){
   const sweepHits=Array.from({length:maxPushDepth+1},()=>({}));
   const pushChain=new Set();
   function canYield(b){
-    return b!==player&&b.seat==null&&!b.seatMotion&&!fixedRoles.has(b.id);
+    return b!==player&&!b.sharedRoutine&&b.seat==null&&!b.seatMotion&&!fixedRoles.has(b.id);
   }
   function landingRadius(b){
     const motion=b.seatMotion;
@@ -183,7 +183,7 @@ window.makeCabinContacts=function(nav,bots,player){
   function sync(){
     for(const band of bands.values())band.length=0;
     maxReach=0;maxSpeedX=0;
-    for(const b of bots)startFrame(b);
+    for(const b of bots)if(b.root.visible!==false)startFrame(b);
     if(player.root.visible)startFrame(player);
   }
   return {ahead,move,sync,track,padding,canYield};

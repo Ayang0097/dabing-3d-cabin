@@ -95,7 +95,7 @@ window.CabinCommunity = (() => {
     latestSync=(async()=>{
       await window.CabinModelLoader?.outfits(records);
       if(revision!==syncRevision)return latestSync;
-      Cabin.syncCommunityBots(records, featuredId);
+      Cabin.syncCommunityBots(records,featuredId,newest);
     })();
     return latestSync;
   }
@@ -130,7 +130,7 @@ window.CabinCommunity = (() => {
             const previous = profiles.get(profile.id);
             if (!previous || (profile.revision ?? 0) > (previous.revision ?? 0)) profiles.set(profile.id, profile);
           }
-          if (!rosterLoaded && cursor === null && profiles.size && page.next) {
+          if (!publication?.sharedAudience && !rosterLoaded && cursor === null && profiles.size && page.next) {
             // The first page can enter while the older pages are still loading.
             applyRoster(profiles, true).catch(() => {});
           }
@@ -141,7 +141,7 @@ window.CabinCommunity = (() => {
           cursor = next;
         } while (cursor !== null && profiles.size < Cabin.capacity);
       } catch {
-        if (roomOpen && !document.hidden && revision === rosterRevision && profiles.size) await applyRoster(profiles, true);
+        if (roomOpen && !document.hidden && revision === rosterRevision && profiles.size && !publication?.sharedAudience) await applyRoster(profiles, true);
         return;
       }
       await applyRoster(profiles, cursor !== null, featuredAtStart);
@@ -156,12 +156,13 @@ window.CabinCommunity = (() => {
   }
 
   function enterRoom() {
-    if (!enabled) return;
+    if (!enabled || roomOpen) return;
     roomOpen = true;
     return poll();
   }
 
   function leaveRoom() {
+    if(publication?.sharedAudience)return;
     roomOpen = false;
     clearTimeout(pollTimer);
   }

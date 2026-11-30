@@ -102,6 +102,7 @@ def build(output):
     song_path = ROOT / "audio/san-yue-san.mp3"
     config = {
         "botsEndpoint": endpoint,
+        "sharedAudience": bool(endpoint),
         "lazyModels": True,
         "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb"),
         "songFiles": {"san-yue-san": {

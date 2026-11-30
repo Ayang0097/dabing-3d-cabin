@@ -191,7 +191,7 @@
       !nav.misses(from,to,end.x,end.z,radius+other.standingRadius+margin);
   }
   function blocker(b,from,to,clearanceRadius=b.radius,margin=contacts.padding+.004){
-    const inTheWay=other=>other!==b&&crossesOccupant(other,from,to,clearanceRadius,margin);
+    const inTheWay=other=>other!==b&&other.root.visible&&crossesOccupant(other,from,to,clearanceRadius,margin);
     if(player.root.visible&&inTheWay(player))return player;
     return bots.find(inTheWay);
   }
@@ -292,7 +292,7 @@
     // if actual contact showed that there was no space to displace it.
     const discs=[];
     for(const other of bots){
-      if(other!==b&&(other===pass?.other||!contacts.canYield(other)))discs.push(clearance(other));
+      if(other!==b&&other.root.visible&&(other===pass?.other||!contacts.canYield(other)))discs.push(clearance(other));
     }
     if(player.root.visible&&b!==player)discs.push(clearance(player));
     const radius=b.routeRadius;
@@ -449,7 +449,7 @@
     for(const b of bots){
       if(b.returnSeat)active++;
       const hold=b.hold;
-      if(b.seat!=null&&hold?.kind==='seat'&&!hold.chat&&!b.hasCup&&!cardSpots[b.id]&&
+      if(!b.sharedRoutine&&b.seat!=null&&hold?.kind==='seat'&&!hold.chat&&!b.hasCup&&!cardSpots[b.id]&&
         elapsed>=hold.until&&elapsed>=(hold.retryAt??0)&&!isTalking(b))ready.push(b);
     }
     if(active>=seatTripLimit)return;
@@ -466,10 +466,8 @@
       b.hold.retryAt=elapsed+3+Math.random()*3;
     }
   }
-  function advanceSeatMotion(b,dt){
-    const motion=b.seatMotion,{seat,entry,centre,height,rising}=motion;
-    motion.time=Math.min(motion.duration,motion.time+dt);
-    const t=motion.time/motion.duration,intoSeat=rising?1-t:t;
+  function poseSeatMotion(b,motion,t){
+    const {seat,entry,centre,height,rising}=motion,intoSeat=rising?1-t:t;
     const ease=T.MathUtils.smootherstep;
     const bench=!!seat.approachDirection;
     b.benchMix=bench?ease(intoSeat,0,.32):0;
@@ -479,10 +477,16 @@
     const lift=(height+clearance)*ease(intoSeat,.08,bench ? .44 : .55)-clearance*ease(intoSeat,.70,1);
     b.root.position.set(T.MathUtils.lerp(entry.x,centre.x,across),lift,
       T.MathUtils.lerp(entry.z,centre.z,across));
-    contacts.track(b);
     b.root.rotation.y=motion.fromYaw+motion.turn*ease(t,0,.71);
     motion.seated=ease(intoSeat,.67,1);
     motion.lean=.090*Math.sin(Math.PI*across);
+  }
+  function advanceSeatMotion(b,dt){
+    const motion=b.seatMotion,{seat,rising}=motion;
+    motion.time=Math.min(motion.duration,motion.time+dt);
+    const t=motion.time/motion.duration;
+    poseSeatMotion(b,motion,t);
+    contacts.track(b);
     if(t<1)return;
 
     b.seatMotion=null;
@@ -507,7 +511,7 @@
     b.status='等旁边的伙伴先过';b.hold={kind:'idle',until:elapsed+.55+Math.random()};
   }
   function openGuestSeats(near){
-    const free=room.seats.filter(s=>!s.occupied&&!s.reserved);
+    const free=room.seats.filter(s=>!s.sharedHome&&!s.occupied&&!s.reserved);
     // Keep a seat near the entrance available for the player.
     if(free.length&&player.seat===null&&!player.targetSeat){
       const distance=s=>(s.x-landing.x)**2+(s.z-landing.z)**2;
@@ -765,6 +769,11 @@
   }
   const listeningSpots=arrivalPoints.filter(p=>!inStageAisle(p)&&
     (p.x< -5.15||p.x>5.30||p.z>4)&&p.z> -2.65);
+  const sharedAudience=window.CabinPublication?.sharedAudience
+    ?makeSharedCabinAudience(room.seats,nav,arrivalPoints.map(p=>({...p,listening:listeningSpots.includes(p)})),landing):null;
+  const sharedHouseGuests=bots.filter(b=>!cardSpots[b.id]);
+  const sharedChats=new Map(),sharedBar={members:[],startedAt:0};
+  let lastSharedTick=0,sharedRows=[],sharedMembers=[];
   let nextArrivalPoint=0;
 
   function guestSpawn(guest,nearby,spots){
@@ -880,6 +889,7 @@
     const def=CabinBotCatalog.definition(record);
     const guest=CabinCharacters.make(new T.Group(),{...def,x:0,z:0},bots.length);
     fitCollision(guest);
+    if(sharedAudience&&record.community)return guest;
     if(!nearby&&(entered||entering)&&barChats.some(group=>placeAtBarChat(guest,group)))return guest;
     // Keep a few visitors along the edges, clear of the doors and the stage aisle.
     const preferStanding=!nearby&&(entered||entering)&&guest.ix%10===0&&
@@ -938,6 +948,12 @@
     for(const seat of room.seats){
       if(seat.occupied===bot.id)seat.occupied=null;
       if(seat.reserved===bot.id)seat.reserved=null;
+      if(seat.sharedHome===bot.id)seat.sharedHome=null;
+    }
+    if(bot.sharedRoutine){
+      sharedMembers=sharedMembers.filter(b=>b!==bot);
+      for(const row of sharedRows)row.peers=row.peers.filter(b=>b!==bot);
+      sharedChats.clear();
     }
     barOrders.delete(bot.id);
     if(lastHover?.bot===bot)clearHover();
@@ -993,7 +1009,7 @@
     registerBot(guest);
     showImportedBot(id);
   }
-  function syncCommunityBots(profiles,featuredId){
+  function syncCommunityBots(profiles,featuredId,publicOrder=profiles){
     const incoming=new Map();
     for(const profile of profiles){
       const previous=incoming.get(profile.id);
@@ -1046,6 +1062,7 @@
       const guest=makeGuest(record,record.id===featuredId);
       if(guest){registerBot(guest);changed=true;}
     }
+    if(sharedAudience)assignSharedAudience(publicOrder);
     if(changed){
       $('botCount').textContent=String(bots.length).padStart(2,'0');
       if(drawerMode==='roster')window.CabinWork?.render('roster');
@@ -1079,13 +1096,15 @@
     }
     return {ok:true};
   }
-  for(const seat of room.seats){
-    if(seat.initialGuest)settleInSeat(byId(seat.initialGuest),seat);
-  }
-  for(const b of bots){
-    if(cardSpots[b.id]||b.seat!=null)continue;
-    if(placeAtBarChat(b,barChats[0]))continue;
-    if(!seatArrivingGuest(b,true))b.hold={kind:'idle',until:1.5+b.ix*.8};
+  if(!sharedAudience){
+    for(const seat of room.seats){
+      if(seat.initialGuest)settleInSeat(byId(seat.initialGuest),seat);
+    }
+    for(const b of bots){
+      if(cardSpots[b.id]||b.seat!=null)continue;
+      if(placeAtBarChat(b,barChats[0]))continue;
+      if(!seatArrivingGuest(b,true))b.hold={kind:'idle',until:1.5+b.ix*.8};
+    }
   }
   const waitingGuests=CabinBotCatalog.all();
   function admitSavedGuests(){
@@ -1100,6 +1119,188 @@
     const saved=localStorage.getItem(playerAvatarKey);
     if(saved&&saved!=='default')selectPlayerAvatar(saved,false);
   }catch{}
+  function assignSharedAudience(roster){
+    const order=[...new Map(roster.map(record=>[record.id,record])).values()]
+      .sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
+    const ids=[...sharedHouseGuests.map(b=>b.id),...order.map(record=>record.id)];
+    // A featured submission may be shown before the full catalogue arrives.
+    for(const b of bots)if(b.community&&!ids.includes(b.id))ids.push(b.id);
+    const next=new Map();
+    for(const [index,id] of ids.entries()){
+      const b=byId(id);
+      const track=sharedAudience.seats[index]??sharedAudience.floor[index-sharedAudience.seats.length];
+      if(b&&track)next.set(b,track);
+    }
+    if(next.size===sharedMembers.length&&sharedMembers.every(b=>next.get(b)===b.sharedRoutine))return;
+    for(const b of sharedMembers){
+      const old=b.sharedRoutine.seat;
+      if(next.get(b)===b.sharedRoutine)continue;
+      if(old?.occupied===b.id)old.occupied=null;
+      if(old?.reserved===b.id)old.reserved=null;
+      if(old?.sharedHome===b.id)old.sharedHome=null;
+      b.sharedRoutine=null;b.sharedWalking=false;
+    }
+    sharedMembers=[...next.keys()];
+    const rows=new Map();
+    for(const [b,track] of next){
+      const s=track.seat;
+      if(b.sharedRoutine!==track){
+        b.sharedRoutine=track;b.sharedCentre=s?seatPoint(b,s):null;b.hold=null;b.walk=null;b.seat=null;b.seatMotion=null;
+        b.targetSeat=null;b.returnSeat=null;
+      }
+      if(!s)continue;
+      s.sharedHome=b.id;
+      if(s.rowName){
+        const row=rows.get(s.rowName)??{anchor:room.seats.find(other=>other.rowName===s.rowName).id,peers:[]};
+        row.peers.push(b);rows.set(s.rowName,row);
+      }
+    }
+    sharedRows=[...rows.values()];
+    for(const row of sharedRows)row.peers.sort((a,b)=>a.sharedRoutine.seat.placeNumber-b.sharedRoutine.seat.placeNumber);
+    // A private guest may have sat down while the catalogue was loading.
+    for(const b of bots){
+      if(b.sharedRoutine||cardSpots[b.id])continue;
+      const seat=room.seats[b.seat],target=b.targetSeat;
+      if(!seat?.sharedHome&&!target?.sharedHome)continue;
+      if(seat?.occupied===b.id)seat.occupied=null;
+      releaseTripReservations(b);
+      b.seat=null;b.seatMotion=null;b.benchMix=0;b.benchLimit=Infinity;
+      const floor=guestSpawn(b);
+      if(floor)b.root.position.set(floor.x,0,floor.z);
+      abandon(b);
+    }
+    sharedChats.clear();
+    updateSharedAudience(0);
+  }
+
+  const sharedSitSeconds=1.2;
+  const sharedPauseSeconds=track=>track.bar?.pause??2.7;
+  const sharedWalkSeconds=track=>track.trip.length/.73;
+  const sharedTripSeconds=track=>track.trip?2*(sharedSitSeconds+sharedWalkSeconds(track))+sharedPauseSeconds(track):0;
+  function sharedSeatPose(b,track,time){
+    const {seat,trip}=track,root=b.root;
+    const centre=b.sharedCentre,height=seat.surfaceY-.014;
+    const age=sharedAudience.phase(time,track);
+    b.sharedWalking=false;
+    b.speed=0;b.seatMotion=null;
+    b.benchLimit=seat.benchRadius??Infinity;
+    if(!trip||age>=sharedTripSeconds(track)){
+      root.position.set(centre.x,height,centre.z);root.rotation.y=seat.yaw;
+      b.seat=seat.id;b.benchMix=seat.bench?1:0;
+      if(b.hold?.kind!=='seat')b.hold={kind:'seat',until:Infinity};
+      b.status=b.hasCup?'坐着慢慢喝':'坐着歇一会儿';
+      b.hold.nextSip=elapsed-(sharedAudience.wrap(time+seat.id*.87,9)-3.3);
+      return;
+    }
+    const walk=sharedWalkSeconds(track),end=sharedTripSeconds(track),pause=sharedPauseSeconds(track);
+    b.hold=null;b.seat=null;b.benchMix=0;
+    if(age<sharedSitSeconds||age>=end-sharedSitSeconds){
+      const rising=age<sharedSitSeconds;
+      const fromYaw=rising?seat.yaw:trip.heading+Math.PI;
+      const finalYaw=rising?trip.heading:seat.yaw;
+      const motion={seat,entry:trip.entry,centre,height,rising,destination:rising?trip.entry:centre,
+        fromYaw,turn:yawDelta(fromYaw,finalYaw)};
+      b.seatMotion=motion;
+      if(rising)b.seat=seat.id;
+      poseSeatMotion(b,motion,(rising?age:age-(end-sharedSitSeconds))/sharedSitSeconds);
+      b.status=rising?'正在起身':'正在坐下';
+      return;
+    }
+    const walkAge=age-sharedSitSeconds;
+    const goingBack=walkAge>=walk+pause;
+    const onBreak=!goingBack&&walkAge>=walk;
+    const step=goingBack?(walkAge-walk-pause)/walk:walkAge/walk;
+    const progress=T.MathUtils.smoothstep(step,0,1);
+    const fraction=goingBack?1-progress:progress;
+    root.position.set(T.MathUtils.lerp(trip.entry.x,trip.target.x,fraction),0,
+      T.MathUtils.lerp(trip.entry.z,trip.target.z,fraction));
+    const breakAge=walkAge-walk;
+    const faceReturn=T.MathUtils.smoothstep(breakAge,pause-.85,pause);
+    const facing=track.bar?yawDelta(trip.heading,Math.atan2(track.bar.point.x-trip.target.x,track.bar.point.z-trip.target.z)):0;
+    const turn=T.MathUtils.lerp(facing*T.MathUtils.smoothstep(breakAge,0,.58),Math.PI,faceReturn);
+    root.rotation.y=trip.heading+(goingBack?Math.PI:onBreak?turn:0);
+    if(track.bar&&onBreak)b.hold={kind:'barChat',group:sharedBar};
+    b.sharedWalking=!onBreak;
+    b.speed=onBreak?0:Math.min(b.walkSpeed,.73*6*step*(1-step));
+    b.walkPhase=age*7.1;
+    b.status=onBreak?(track.bar?'在吧台边等同伴':'停下看看'):goingBack?'回原来的座位':'在屋里走走';
+  }
+
+  function sharedSeatChats(time,dt){
+    for(const {anchor,peers} of sharedRows){
+      if(peers.length<2)continue;
+      const period=18,rowTime=time+anchor*3.81;
+      const phase=sharedAudience.wrap(rowTime,period),slot=Math.floor(rowTime/period);
+      const random=sharedAudience.random(slot+anchor*499),delay=1.2+random()*3.2;
+      if(phase<delay||phase>delay+10)continue;
+      const starts=time-phase+delay;
+      const stays=b=>{
+        const track=b.sharedRoutine,age=sharedAudience.phase(starts,track);
+        return b.hold?.kind==='seat'&&age>=sharedTripSeconds(track)&&
+          (!track.trip||sharedAudience.phase(starts+10,track)>=age);
+      };
+      const pairs=[];
+      for(let i=1;i<peers.length;i++){
+        const first=peers[i-1],second=peers[i];
+        if(adjacentSeats(first,second)&&stays(first)&&stays(second))pairs.push([first,second]);
+      }
+      if(!pairs.length)continue;
+      const pair=pairs[Math.floor(random()*pairs.length)];
+      if(random()<.5)pair.reverse();
+      const [first,second]=pair;
+      let chat=sharedChats.get(anchor);
+      if(chat?.slot!==slot||chat.first!==first||chat.second!==second){
+        chat=makeSeatChat(first,second,elapsed-(time-starts),random,true);
+        chat.slot=slot;sharedChats.set(anchor,chat);
+      }
+      // Use the wall clock even in a throttled tab or on the first rendered frame.
+      const localStart=elapsed-(time-starts),offsetTime=localStart-chat.start;
+      chat.start=localStart;chat.until+=offsetTime;
+      if(chat.clink){chat.clink.start+=offsetTime;chat.clink.contactAt+=offsetTime;}
+      if(elapsed>=chat.until)continue;
+      first.hold.chat=second.hold.chat=chat;
+      if(chat.clink&&!chat.clink.tapped&&elapsed>=chat.clink.contactAt){
+        chat.clink.tapped=true;
+        if(entered&&dt>0&&time-lastSharedTick<.22&&elapsed-chat.clink.contactAt<.16){
+          const {x,z}=chat.clink.point;
+          window.CabinWork?.clink?.(Math.hypot(pos.x-x,pos.z-z));
+        }
+      }
+    }
+  }
+
+  function updateSharedAudience(dt){
+    if(!sharedAudience)return;
+    const time=sharedAudience.clock();
+    for(const b of sharedMembers){
+      const track=b.sharedRoutine,s=track.seat,point=b.root.position,oldX=point.x,oldZ=point.z;
+      b.sharedTime=time;
+      if(s){
+        b.hasCup=s.id%9===1||s.id%9===2;
+        sharedSeatPose(b,track,time);
+        // The catalogue may finish while the local visitor is already on this seat.
+        const takenByVisitor=s.occupied===player.id||s.reserved===player.id;
+        b.root.visible=!takenByVisitor||(!b.seatMotion&&b.seat==null);
+        if(!b.root.visible){b.seat=null;b.seatMotion=null;b.hold=null;}
+        if(b.hold)b.hold.chat=null;
+        if(!s.occupied||s.occupied===b.id)s.occupied=b.seat==null?null:b.id;
+        if(!s.reserved||s.reserved===b.id)s.reserved=b.seat==null?b.id:null;
+      }else{
+        b.root.visible=true;b.seat=null;b.seatMotion=null;b.benchMix=0;b.benchLimit=Infinity;
+        b.hold??={kind:'listen',until:Infinity};
+        point.set(track.x,0,track.z);b.root.rotation.y=track.yaw;
+        b.status='靠边站着听歌';
+      }
+      const step=time-lastSharedTick;
+      const moved=dt>0&&step>0&&step<.2;
+      b.travelX=moved?(point.x-oldX)/step:0;b.travelZ=moved?(point.z-oldZ)/step:0;
+    }
+    sharedBar.members=sharedMembers.filter(b=>b.hold?.group===sharedBar);
+    sharedBar.startedAt=elapsed-sharedAudience.wrap(time-27,93);
+    sharedSeatChats(time,dt);
+    lastSharedTick=time;
+  }
+
   function adjacentSeats(first,second){
     const a=room.seats[first.seat],b=room.seats[second.seat];
     return a?.rowName&&a.rowName===b?.rowName&&Math.abs(a.placeNumber-b.placeNumber)===1;
@@ -1125,7 +1326,7 @@
     const p=b.root.position;
     let partner=null,closest=1.02;
     for(const other of bots){
-      if(other===b||!readyToChat(other)||other.hold.chat||busyRows.has(seatRow(other))||
+      if(other===b||other.sharedRoutine||!readyToChat(other)||other.hold.chat||busyRows.has(seatRow(other))||
         other.hold.nextChat>elapsed+4||other.sipMix>.10)continue;
       const q=other.root.position,dx=q.x-p.x,dz=q.z-p.z;
       const distance=Math.hypot(dx,dz);
@@ -1139,30 +1340,33 @@
     }
     return partner;
   }
-  function prepareClink(first,second,start){
+  function prepareClink(first,second,start,shared){
     if(!first.hasCup||!second.hasCup||!adjacentSeats(first,second)||
-      elapsed<(first.nextClink??0)||elapsed<(second.nextClink??0))return null;
+      (!shared&&(elapsed<(first.nextClink??0)||elapsed<(second.nextClink??0))))return null;
     const a=first.root.position,b=second.root.position,dx=b.x-a.x,dz=b.z-a.z;
     const spacing=Math.hypot(dx,dz),fx=first.root.rotation.y,sx=second.root.rotation.y;
     if(spacing<.14||spacing>.42||Math.abs(a.y-b.y)>.08||Math.cos(fx-sx)<.65)return null;
-    first.nextClink=second.nextClink=elapsed+26;
+    if(!shared)first.nextClink=second.nextClink=elapsed+26;
     return {start,contactAt:start+1.04,direction:new T.Vector3(dx/spacing,0,dz/spacing),
       point:new T.Vector3((a.x+b.x)/2+.080*(Math.sin(fx)+Math.sin(sx)),
         (a.y+b.y)/2+Math.min(first.height,second.height)*.74,
         (a.z+b.z)/2+.080*(Math.cos(fx)+Math.cos(sx)))};
   }
-  function startSeatChat(first,second){
-    const replyAt=2.8+audienceRandom()*.8,lineEnd=replyAt-.72;
-    const replyEnd=replyAt+1.5+audienceRandom()*.55;
-    const clink=prepareClink(first,second,elapsed+replyEnd+.78);
+  function makeSeatChat(first,second,start,random,shared=false){
+    const replyAt=2.8+random()*.8,lineEnd=replyAt-.72;
+    const replyEnd=replyAt+1.5+random()*.55;
+    const clink=prepareClink(first,second,start+replyEnd+.78,shared);
     const sipAt=clink?replyEnd+2.66:replyEnd+.70;
-    const sipper=audienceRandom()<.65?(second.hasCup?second:first.hasCup?first:null):null;
-    const until=elapsed+Math.max(replyEnd+1.05,clink?replyEnd+2.97:0,sipper?sipAt+1.45:0);
-    const chat={first,second,start:elapsed,lineEnd,replyAt,replyEnd,until,clink,sipper,sipAt};
+    const sipper=random()<.65?(second.hasCup?second:first.hasCup?first:null):null;
+    const until=start+Math.max(replyEnd+1.05,clink?replyEnd+2.97:0,sipper?sipAt+1.45:0);
+    return {first,second,start,lineEnd,replyAt,replyEnd,until,clink,sipper,sipAt,shared};
+  }
+  function startSeatChat(first,second){
+    const chat=makeSeatChat(first,second,elapsed,audienceRandom);
     for(const b of [first,second]){
       b.hold.chat=chat;
-      b.hold.nextChat=until+9+audienceRandom()*13;
-      b.hold.nextSip=Math.max(b.hold.nextSip,until+1.4+audienceRandom()*3);
+      b.hold.nextChat=chat.until+9+audienceRandom()*13;
+      b.hold.nextSip=Math.max(b.hold.nextSip,chat.until+1.4+audienceRandom()*3);
     }
   }
   function tickSeatChats(performing,sound){
@@ -1171,6 +1375,7 @@
     for(const b of bots){
       const chat=b.hold?.chat;
       if(!chat)continue;
+      if(chat.shared){busyRows.add(seatRow(b));continue;}
       const {first,second,clink}=chat;
       if(elapsed>=chat.until||[first,second].some(peer=>!readyToChat(peer)||
         peer.hold.chat!==chat||byId(peer.id)!==peer)){
@@ -1186,7 +1391,7 @@
     if(elapsed<nextSeatChat)return;
     nextSeatChat=elapsed+.42;
     for(const b of bots){
-      if(!readyToChat(b)||b.hold.chat||elapsed<b.hold.nextChat||busyRows.has(seatRow(b))||b.sipMix>.10)continue;
+      if(b.sharedRoutine||!readyToChat(b)||b.hold.chat||elapsed<b.hold.nextChat||busyRows.has(seatRow(b))||b.sipMix>.10)continue;
       b.hold.nextChat=elapsed+2.4+audienceRandom()*4;
       if(performing&&audienceRandom()>.24)continue;
       const partner=nearbySeatmate(b,busyRows);
@@ -1217,6 +1422,14 @@
     }
     return closestTurn;
   }
+  function sharedQuietGesture(b,time,passers){
+    const seat=b.sharedRoutine.seat.id,clock=time+.731*seat,period=10.7;
+    const random=sharedAudience.random(Math.floor(clock/period)+seat*263);
+    const age=sharedAudience.wrap(clock,period)-random()*5.9;
+    const duration=1.55+random()*.93;
+    if(age<0||age>=duration)return null;
+    return {start:elapsed-age,duration,side:random()<.5?-1:1,turn:closestSeatTurn(b,passers,1.3)};
+  }
   function quietSeatGesture(b,hold,passers){
     let gesture=hold.gesture;
     if(gesture&&elapsed<gesture.start+gesture.duration)return gesture;
@@ -1243,11 +1456,12 @@
     const barChat=hold?.kind==='barChat'?hold.group:null;
     const standing=hold?.kind==='listen'||barChat;
     b.sipMix=0;
-    if(!entered||b.seatMotion||b.walk||(!seated&&!standing))return null;
+    if((!entered&&!b.sharedRoutine)||b.seatMotion||b.walk||(!seated&&!standing))return null;
 
     const point=b.root.position;
     let focus=cardSpots.vocal;
-    let pitch=.019*Math.sin(elapsed*1.15+b.phase),lean=.026*Math.sin(elapsed*.64+b.phase);
+    const activityTime=b.sharedTime??elapsed;
+    let pitch=.019*Math.sin(activityTime*1.15+b.phase),lean=.026*Math.sin(activityTime*.64+b.phase);
 
     let chatTurn=0,toast=null;
     if(seated){
@@ -1293,7 +1507,7 @@
     }
     if(talking)focus=pos;
     const heading=Math.atan2(focus.x-point.x,focus.z-point.z);
-    if(standing&&!talking)turnTo(b,heading,dt);
+    if(standing&&!talking&&!b.sharedRoutine)turnTo(b,heading,dt);
     const offset=yawDelta(b.root.rotation.y,heading);
     if(chatTurn)lean+=.078*Math.sign(offset)*chatTurn;
     if(!talking&&!hold.chat&&!barChat&&beat!=null&&b.ix%4!==1){
@@ -1311,7 +1525,7 @@
     }
     if(relaxed){
       yaw*=.65;
-      const gesture=quietSeatGesture(b,hold,passers);
+      const gesture=b.sharedRoutine?sharedQuietGesture(b,activityTime,passers):quietSeatGesture(b,hold,passers);
       if(gesture){
         const progress=(elapsed-gesture.start)/gesture.duration;
         const ease=T.MathUtils.smoothstep(progress,0,.26)*(1-T.MathUtils.smoothstep(progress,.65,1));
@@ -1328,6 +1542,7 @@
     return pose;
   }
 
+  if(sharedAudience)assignSharedAudience([]);
   let nextAdmission=8;
   function tickAgents(dt){
     if(waitingGuests.length&&elapsed>=nextAdmission){admitSavedGuests();nextAdmission=elapsed+8;}
@@ -1336,25 +1551,27 @@
     const beat=snd?.audienceBeat?.();
     tickBarChats();
     tickSeatChats(performing,snd);
-    const passers=!performing&&entered?bots.filter(b=>b.walk&&b.speed>.10):[];
+    const passers=!performing&&entered?bots.filter(b=>(b.walk||b.sharedWalking)&&b.speed>.10):[];
     if(!performing&&player.root.visible&&player.speed>.10)passers.push(player);
     for(const b of bots){const talking=isTalking(b);
-      if(b.seatMotion)advanceSeatMotion(b,dt);
-      else if(!talking&&b.walk)advance(b,dt);
-      else if(!talking&&b.hold&&elapsed>b.hold.until&&(b.hold.kind!=='seat'||(b.hasCup&&!b.hold.chat))){
-        const kind=b.hold.kind;b.hold=null;
-        if(kind==='ordering'){
-          takeCup(b);barOrders.delete(b.id);findSeat(b);
-        }else if(kind==='seat'){
-          b.hasCup=false;b.status='坐着听歌';holdSeat(b);
-        }else if(kind==='barChat'||kind==='barChatExit')leaveBarChat(b);
-        else findSeat(b);
+      if(!b.sharedRoutine){
+        if(b.seatMotion)advanceSeatMotion(b,dt);
+        else if(!talking&&b.walk)advance(b,dt);
+        else if(!talking&&b.hold&&elapsed>b.hold.until&&(b.hold.kind!=='seat'||(b.hasCup&&!b.hold.chat))){
+          const kind=b.hold.kind;b.hold=null;
+          if(kind==='ordering'){
+            takeCup(b);barOrders.delete(b.id);findSeat(b);
+          }else if(kind==='seat'){
+            b.hasCup=false;b.status='坐着听歌';holdSeat(b);
+          }else if(kind==='barChat'||kind==='barChatExit')leaveBarChat(b);
+          else findSeat(b);
+        }
       }
       b.listening=talking||b.walk?.blockedAt!=null;
-      if(talking)b.speed=0;
-      if(!b.seatMotion&&talking&&b.seat==null&&!cardSpots[b.id])turnTo(b,Math.atan2(pos.x-b.root.position.x,pos.z-b.root.position.z),dt);
+      if(talking&&!b.sharedRoutine)b.speed=0;
+      if(!b.sharedRoutine&&!b.seatMotion&&talking&&b.seat==null&&!cardSpots[b.id])turnTo(b,Math.atan2(pos.x-b.root.position.x,pos.z-b.root.position.z),dt);
       else if(b.hold?.kind==='ordering')turnTo(b,Math.PI,dt);
-      CabinCharacters.animate(b,tNow,dt,b.props.guitar?snd?.guitarCue(b.id):null,
+      CabinCharacters.animate(b,b.sharedTime??tNow,dt,b.props.guitar?snd?.guitarCue(b.id):null,
         (b.id==='bar'&&barOrders.size>0)||!!snd?.isServing(b.id),!!snd?.isBeating(b.id),
         b.props.kit?snd?.kitCue(b.id):null,b.props.voice?snd?.vocalCue(b.id):null,
         audiencePose(b,talking,performing,beat,dt,passers));
@@ -1364,7 +1581,7 @@
     // for both next frame's motion prediction and this frame's click targets.
     for(const b of bots){
       const p=b.root.position;
-      b.travelX=(p.x-b.frameStartX)/dt;b.travelZ=(p.z-b.frameStartZ)/dt;
+      if(!b.sharedRoutine){b.travelX=(p.x-b.frameStartX)/dt;b.travelZ=(p.z-b.frameStartZ)/dt;}
       const liftY=b.motion.position.y*b.model.scale.y;
       b.hit.position.set(p.x,p.y+(b.visualHeight+liftY)/2,p.z);
       b.hit.rotation.y=b.root.rotation.y;b.hit.scale.y=b.motion.scale.y*b.seatedHeightScale;b.hit.updateMatrixWorld();
@@ -1397,7 +1614,7 @@
     cast(e);
     // A door leaf moves during entry and disappears with the roof in cutaway view.
     const active=proxies.filter(proxy=>{
-      if(proxy.parent===scene)return true;
+      if(proxy.parent===scene)return proxy.userData.bot?.root.visible!==false;
       for(let p=proxy.parent;p;p=p.parent)if(!p.visible)return false;
       proxy.updateWorldMatrix(true,false);
       return true;
@@ -1455,7 +1672,7 @@
   function chooseSeat(s){
     if(overview)setOverview(false);
     if(s.occupied===player.id){stand();return;}
-    if(s.occupied||s.reserved){toast('这个座位已经有人选了');return;}
+    if(s.occupied||s.reserved||s.sharedHome){toast('这个座位已经有人选了');return;}
     close();cancelPath();
     if(player.seat!=null||player.seatMotion){stand(true,()=>chooseSeat(s));return;}
     const path=seatRoute(player,s);
@@ -2151,7 +2368,7 @@
     if(nextFrame<=n+.5)nextFrame=n+period;
     paceResolution(n,n-last,rate,continuing);
     const dt=Math.min(.09,Math.max(.001,(n-last)/1000));last=n;elapsed+=dt;tNow+=dt;
-    contacts.sync();updatePlayer(dt);updateSocialEffects();updateCamera(dt);map.update(pos,player.root.visible?player.root.rotation.y-Math.PI:yaw);tickAgents(dt);art.update(tNow);
+    updateSharedAudience(dt);contacts.sync();updatePlayer(dt);updateSocialEffects();updateCamera(dt);map.update(pos,player.root.visible?player.root.rotation.y-Math.PI:yaw);tickAgents(dt);art.update(tNow);
     movePoint.material.opacity=Math.max(0,movePoint.material.opacity-dt*.55);movePoint.visible=movePoint.material.opacity>.01;
     if(elapsed-lastEvent>9&&ambientEvent.textContent)ambientEvent.textContent='';
     if(entered&&!drawerMode&&!reading){
@@ -2162,7 +2379,10 @@
     const ambientTime=reduceMotion?0:tNow;
     room.portal.update(tNow);room.updateWindow(tNow);roomLights.update(ambientTime);hearthFire.update(ambientTime,tNow);
     updateCrowdDetail();window.CabinWork?.tick(dt);renderer.render(scene,camera);
-    if(openingReady && window.SCENE_STATUS.hearth!=="loading"){window.SCENE_READY=true;window.CabinFirstReadyAt??=performance.now();window.finishCabinBoot?.();}
+    if(!window.SCENE_READY&&window.SCENE_STATUS.hearth!=="loading"){
+      window.SCENE_READY=true;window.CabinFirstReadyAt=performance.now();window.finishCabinBoot?.();
+      if(sharedAudience)window.CabinCommunity?.enterRoom();
+    }
     if(!openingShown){
       openingShown=true;main.removeAttribute('data-loading');
     }
