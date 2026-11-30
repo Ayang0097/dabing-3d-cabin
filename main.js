@@ -770,7 +770,7 @@
   const listeningSpots=arrivalPoints.filter(p=>!inStageAisle(p)&&
     (p.x< -5.15||p.x>5.30||p.z>4)&&p.z> -2.65);
   const sharedAudience=window.CabinPublication?.sharedAudience
-    ?makeSharedCabinAudience(room.seats,nav,arrivalPoints.map(p=>({...p,listening:listeningSpots.includes(p)})),landing):null;
+    ?makeSharedCabinAudience(room.seats,nav,arrivalPoints.map(p=>({...p,listening:listeningSpots.includes(p)})),landing,inStageAisle):null;
   const sharedHouseGuests=bots.filter(b=>!cardSpots[b.id]);
   const sharedChats=new Map(),sharedBar={members:[],startedAt:0};
   let lastSharedTick=0,sharedRows=[],sharedMembers=[];
@@ -1173,10 +1173,7 @@
     updateSharedAudience(0);
   }
 
-  const sharedSitSeconds=1.2;
-  const sharedPauseSeconds=track=>track.bar?.pause??2.7;
-  const sharedWalkSeconds=track=>track.trip.length/.73;
-  const sharedTripSeconds=track=>track.trip?2*(sharedSitSeconds+sharedWalkSeconds(track))+sharedPauseSeconds(track):0;
+  const sharedTripSeconds=track=>track.trip?.duration??0;
   function sharedSeatPose(b,track,time){
     const {seat,trip}=track,root=b.root;
     const centre=b.sharedCentre,height=seat.surfaceY-.014;
@@ -1184,7 +1181,7 @@
     b.sharedWalking=false;
     b.speed=0;b.seatMotion=null;
     b.benchLimit=seat.benchRadius??Infinity;
-    if(!trip||age>=sharedTripSeconds(track)){
+    if(!trip||age>=trip.duration){
       root.position.set(centre.x,height,centre.z);root.rotation.y=seat.yaw;
       b.seat=seat.id;b.benchMix=seat.bench?1:0;
       if(b.hold?.kind!=='seat')b.hold={kind:'seat',until:Infinity};
@@ -1192,38 +1189,37 @@
       b.hold.nextSip=elapsed-(sharedAudience.wrap(time+seat.id*.87,9)-3.3);
       return;
     }
-    const walk=sharedWalkSeconds(track),end=sharedTripSeconds(track),pause=sharedPauseSeconds(track);
+    const index=trip.legs.findIndex(leg=>age<leg.end);
+    const leg=trip.legs[index],part=(age-leg.start)/(leg.end-leg.start);
+    const {from,to,kind,heading}=leg;
     b.hold=null;b.seat=null;b.benchMix=0;
-    if(age<sharedSitSeconds||age>=end-sharedSitSeconds){
-      const rising=age<sharedSitSeconds;
-      const fromYaw=rising?seat.yaw:trip.heading+Math.PI;
-      const finalYaw=rising?trip.heading:seat.yaw;
+    if(kind==='rise'||kind==='sit'){
+      const rising=kind==='rise';
+      const fromYaw=rising?seat.yaw:trip.legs[index-1].heading;
+      const finalYaw=rising?trip.legs[index+1].heading:seat.yaw;
       const motion={seat,entry:trip.entry,centre,height,rising,destination:rising?trip.entry:centre,
         fromYaw,turn:yawDelta(fromYaw,finalYaw)};
       b.seatMotion=motion;
       if(rising)b.seat=seat.id;
-      poseSeatMotion(b,motion,(rising?age:age-(end-sharedSitSeconds))/sharedSitSeconds);
+      poseSeatMotion(b,motion,part);
       b.status=rising?'正在起身':'正在坐下';
-      return;
+    }else if(kind==='pause'){
+      root.position.set(from.x,0,from.z);
+      const ageInLeg=age-leg.start,duration=leg.end-leg.start,ease=T.MathUtils.smoothstep;
+      const glance=heading+yawDelta(heading,leg.facing)*ease(ageInLeg,0,.7);
+      root.rotation.y=glance+yawDelta(glance,leg.exitHeading)*ease(ageInLeg,duration-.8,duration);
+      if(track.bar)b.hold={kind:'barChat',group:sharedBar};
+      else b.hold={kind:'listen'};
+      b.status=track.bar?'在吧台边等同伴':from.x< -1.0?'站在火塘边听歌':'停下看看';
+    }else{
+      const ease=T.MathUtils.smoothstep(part,0,1);
+      root.position.set(T.MathUtils.lerp(from.x,to.x,ease),0,T.MathUtils.lerp(from.z,to.z,ease));
+      root.rotation.y=heading;
+      b.sharedWalking=true;
+      b.speed=Math.min(b.walkSpeed,Math.hypot(to.x-from.x,to.z-from.z)/(leg.end-leg.start)*6*part*(1-part));
+      b.walkPhase=age*7.1;
+      b.status=kind==='return'?'回原来的座位':'在屋里走走';
     }
-    const walkAge=age-sharedSitSeconds;
-    const goingBack=walkAge>=walk+pause;
-    const onBreak=!goingBack&&walkAge>=walk;
-    const step=goingBack?(walkAge-walk-pause)/walk:walkAge/walk;
-    const progress=T.MathUtils.smoothstep(step,0,1);
-    const fraction=goingBack?1-progress:progress;
-    root.position.set(T.MathUtils.lerp(trip.entry.x,trip.target.x,fraction),0,
-      T.MathUtils.lerp(trip.entry.z,trip.target.z,fraction));
-    const breakAge=walkAge-walk;
-    const faceReturn=T.MathUtils.smoothstep(breakAge,pause-.85,pause);
-    const facing=track.bar?yawDelta(trip.heading,Math.atan2(track.bar.point.x-trip.target.x,track.bar.point.z-trip.target.z)):0;
-    const turn=T.MathUtils.lerp(facing*T.MathUtils.smoothstep(breakAge,0,.58),Math.PI,faceReturn);
-    root.rotation.y=trip.heading+(goingBack?Math.PI:onBreak?turn:0);
-    if(track.bar&&onBreak)b.hold={kind:'barChat',group:sharedBar};
-    b.sharedWalking=!onBreak;
-    b.speed=onBreak?0:Math.min(b.walkSpeed,.73*6*step*(1-step));
-    b.walkPhase=age*7.1;
-    b.status=onBreak?(track.bar?'在吧台边等同伴':'停下看看'):goingBack?'回原来的座位':'在屋里走走';
   }
 
   function sharedSeatChats(time,dt){
@@ -1269,6 +1265,36 @@
     }
   }
 
+  function sharedFloorPose(b,track,time){
+    const {stroll}=track,root=b.root;
+    b.sharedWalking=false;b.speed=0;
+    b.hold??={kind:'listen'};
+    b.status='靠边站着听歌';
+    root.position.set(track.x,0,track.z);root.rotation.y=track.yaw;
+    if(!stroll)return;
+    const {end,heading,seconds,interval,offset}=stroll;
+    const age=sharedAudience.wrap(time+offset,interval);
+    const wait=2.6,leaving=age>=seconds+wait;
+    if(age>=2*seconds+wait+.7){
+      root.rotation.y=track.yaw+yawDelta(track.yaw,heading)*T.MathUtils.smoothstep(age,interval-.75,interval);
+      return;
+    }
+    if(age>=seconds&&age<seconds+wait){
+      root.position.set(end.x,0,end.z);
+      root.rotation.y=heading+Math.PI*T.MathUtils.smoothstep(age-seconds,wait-.7,wait);
+      return;
+    }
+    const step=T.MathUtils.clamp((leaving?age-seconds-wait:age)/seconds,0,1);
+    const progress=T.MathUtils.smoothstep(step,0,1),fraction=leaving?1-progress:progress;
+    root.position.set(T.MathUtils.lerp(track.x,end.x,fraction),0,T.MathUtils.lerp(track.z,end.z,fraction));
+    const incoming=heading+(leaving?Math.PI:0);
+    root.rotation.y=leaving&&step===1
+      ?incoming+yawDelta(incoming,track.yaw)*T.MathUtils.smoothstep(age-2*seconds-wait,0,.7):incoming;
+    if(step===1)return;
+    b.sharedWalking=true;b.speed=.40*6*step*(1-step);b.walkPhase=age*7.1;
+    b.hold=null;b.status='在屋里走走';
+  }
+
   function updateSharedAudience(dt){
     if(!sharedAudience)return;
     const time=sharedAudience.clock();
@@ -1287,9 +1313,7 @@
         if(!s.reserved||s.reserved===b.id)s.reserved=b.seat==null?b.id:null;
       }else{
         b.root.visible=true;b.seat=null;b.seatMotion=null;b.benchMix=0;b.benchLimit=Infinity;
-        b.hold??={kind:'listen',until:Infinity};
-        point.set(track.x,0,track.z);b.root.rotation.y=track.yaw;
-        b.status='靠边站着听歌';
+        sharedFloorPose(b,track,time);
       }
       const step=time-lastSharedTick;
       const moved=dt>0&&step>0&&step<.2;
