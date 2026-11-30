@@ -10,8 +10,8 @@ window.CabinBotAccessories = (() => {
     return wholeSlots.find(slot=>!(slot==='hat'&&outfit[slot]==='roseBow')&&integratedLook(shape,outfit[slot]));
   }
 
-  function mountOutfitControls(panel,prefix,initial,shape){
-    const fields=Object.entries(options).map(([key,{name,styles}])=>{
+  function mountOutfitControls(panel,prefix,initial,shape,{includeClothes=true}={}){
+    const fields=Object.entries(options).filter(([key])=>includeClothes||key!=='clothes').map(([key,{name}])=>{
       const field=document.createElement('div'),label=document.createElement('label'),select=document.createElement('select');
       select.id=prefix+'-'+key;select.name='outfit-'+key;
       label.htmlFor=select.id;label.textContent=name;

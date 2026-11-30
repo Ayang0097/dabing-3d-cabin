@@ -75,7 +75,8 @@ def build(output):
     upload_dependencies = {filename: asset_version(ROOT / filename) for filename in UPLOAD_SHARED_SCRIPTS}
     upload_page = DEPLOYMENT / "upload.html"
     upload_versions = {**upload_assets, **upload_dependencies}
-    upload_revision = asset_version(upload_page) + "".join(upload_versions.values())
+    wardrobe_page = DEPLOYMENT / "wardrobe-picker.html"
+    upload_revision = asset_version(upload_page) + asset_version(wardrobe_page) + "".join(upload_versions.values())
     upload_version = sha256(upload_revision.encode()).hexdigest()[:12]
     css_version = asset_version(ROOT / "house.css")
     html = (ROOT / "index.html").read_text(encoding="utf-8")
@@ -125,6 +126,7 @@ def build(output):
     for filename in ("upload.html", "manage-upload.html", "wardrobe-picker.html"):
         page = (DEPLOYMENT / filename).read_text(encoding="utf-8")
         page = page.replace('href="house.css"', f'href="house.css?v={css_version}"')
+        page = page.replace('data-wardrobe-src="wardrobe-picker.html"', f'data-wardrobe-src="wardrobe-picker.html?v={upload_version}"')
         for asset, version in upload_versions.items():
             page = page.replace(f'="{asset}"', f'="{asset}?v={version}"')
         (output / filename).write_text(page, encoding="utf-8")

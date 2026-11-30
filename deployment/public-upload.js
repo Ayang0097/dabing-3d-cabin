@@ -43,7 +43,16 @@
     const view = $('botPreviewTurn');
     const wardrobe = $('botWardrobe');
     const panel = $('botOutfit');
-    const outfit = mountOutfitControls(panel,'public-outfit',undefined,shapes[0].value);
+    const outfit = mountOutfitControls(panel,'public-outfit',undefined,shapes[0].value,{includeClothes:false});
+    function read(){
+      const selected=outfit.read();
+      // Existing posts keep their recorded garment when editing the same shape.
+      if(activeBot?.shape===botShape.value){
+        const {clothes}=CabinOutfit.normalize(activeBot.outfit,botShape.value);
+        if(clothes!=='none')selected.clothes=clothes;
+      }
+      return selected;
+    }
     let renderer, rear = false;
 
     function swatch(color, checked) {
@@ -71,7 +80,7 @@
       const version=++previewVersion;
       const color = form.elements.botColor.value;
       currentColor.textContent = colors.find(choice => choice.value === color)?.name || '原有颜色';
-      const selected = outfit.read();
+      const selected = read();
       const dressed = Object.values(selected).some(value => value !== 'none');
       if (dressed && renderer === undefined) {
         try {
@@ -129,13 +138,13 @@
       if (viewer) return;
       viewer = document.createElement('dialog');
       viewer.className = 'upload-visual-viewer';
-      viewer.setAttribute('aria-label', '可视化衣橱');
+      viewer.setAttribute('aria-label', '3D 装扮预览');
       const frame = document.createElement('iframe');
-      frame.title = '可视化衣橱';
-      frame.src = './wardrobe-picker.html';
+      frame.title = '3D 装扮预览';
+      frame.src = visual.dataset.wardrobeSrc;
       const close = document.createElement('button');
       close.type = 'button';
-      close.textContent = '关闭衣橱';
+      close.textContent = '关闭预览';
       close.onclick = closeViewer;
       viewer.append(close, frame);
       document.body.append(viewer);
@@ -146,7 +155,7 @@
     window.addEventListener('message', event => {
       if (!viewer || event.source !== viewer.querySelector('iframe').contentWindow || event.origin !== location.origin) return;
       if (event.data?.type === 'cabin-wardrobe-ready') {
-        event.source.postMessage({type:'cabin-wardrobe-open', appearance:{shape:botShape.value, color:form.elements.botColor.value, outfit:outfit.read()}}, location.origin);
+        event.source.postMessage({type:'cabin-wardrobe-open', appearance:{shape:botShape.value, color:form.elements.botColor.value, outfit:read()}}, location.origin);
       }
       if (event.data?.type === 'cabin-wardrobe-apply') {
         outfit.set(CabinOutfit.normalize(event.data.outfit, botShape.value));
@@ -157,7 +166,7 @@
       if (event.data?.type === 'cabin-wardrobe-error') {
         closeViewer();
         wardrobe.open = true;
-        setStatus('3D 衣橱暂时无法打开，可继续使用配件与表情选项换装。', true);
+        setStatus('3D 预览暂时无法打开，可继续选择配饰与表情。', true);
       }
     });
     window.addEventListener('pagehide', event => {
@@ -165,7 +174,7 @@
       // Keep the small form preview usable after browser Back restores the page.
       if (!event.persisted) {renderer?.dispose();renderer?.forceContextLoss();}
     });
-    return {set, read:outfit.read, preview:updatePreview};
+    return {set, read, preview:updatePreview};
   }
 
   function setStatus(message, error = false, field) {
@@ -489,7 +498,8 @@
         } catch { /* The public post remains available through its link. */ }
         if (embedded) {
           if (editing) {
-            activeBot = {...activeBot, ...result.bot};
+            activeBot = {...activeBot,...result.bot,outfit:result.bot.outfit};
+            appearance.preview();
             bots.set(activeBot.id, activeBot);
             choice.selectedOptions[0].textContent = activeBot.name;
           }

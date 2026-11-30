@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>投稿衣橱</title>
+  <title>投稿装扮预览</title>
   <style>
     body{margin:0;background:#edf0df}
     .wd{width:100vw!important;height:100dvh!important;max-width:100vw!important;max-height:100dvh!important;border-radius:0!important}
@@ -30,7 +30,7 @@
 <script src="bot-wardrobe-ui.js" defer></script>
 </head>
 <body>
-  <p role="status">正在打开衣橱…</p>
+  <p role="status">正在打开装扮预览…</p>
   <script>
     window.addEventListener('message', async event => {
       if (event.source !== parent || event.origin !== location.origin || event.data?.type !== 'cabin-wardrobe-open') return;
@@ -38,6 +38,7 @@
         await window.CabinOutfitModelsReady;
         await CabinWardrobe.open({
           ...event.data.appearance,
+          accessoriesOnly:true,
           onApply: outfit => parent.postMessage({type:'cabin-wardrobe-apply', outfit}, location.origin)
         });
         document.querySelector('.wd').addEventListener('close', () => parent.postMessage({type:'cabin-wardrobe-close'}, location.origin), {once:true});

@@ -35,7 +35,7 @@ window.CabinWardrobe=(()=>{
   @media(max-width:760px){.wd{width:100vw;max-height:100dvh;border-radius:0}.wd header{height:70px;padding:14px 18px}.wd h1{font-size:19px}.wd-layout{display:flex;flex-direction:column;height:calc(100dvh - 100px);overflow:auto}.wd-stage{height:42dvh;min-height:300px;flex-shrink:0}.wd-panel{padding:18px;min-height:460px;flex-shrink:0}.wd-cards{max-height:350px;min-height:210px}.wd-footer{padding:8px 18px}.wd-edition{display:none}body[data-wardrobe-page]{padding:0}.wd-stage-foot{bottom:14px}.wd-name{font-size:17px}.wd-stage-top{top:14px}.wd-stage-tools{top:58px}.wd-card{min-height:130px}.wd-tabs{padding-bottom:8px}}
   @media(prefers-reduced-motion:reduce){.wd *{transition:none!important}}
   `;
-  let dialog,renderer,scene,camera,figure,body,model,stage,frame=0,shape='drop',color='#27d875',outfit={},callback,tab='女装',filter='全部',rotation=0,tilt=0,zoom=1,turning=false,wire=false,perShape={},opening,focusBefore;
+  let dialog,renderer,scene,camera,figure,body,model,stage,frame=0,accessoriesOnly=false,shape='drop',color='#27d875',outfit={},callback,tab='女装',filter='全部',rotation=0,tilt=0,zoom=1,turning=false,wire=false,perShape={},opening,focusBefore;
   const $=selector=>dialog.querySelector(selector), thumbnails=new Map();
   function status(message){$('.wd-status').textContent=message;}
   function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
@@ -66,10 +66,10 @@ window.CabinWardrobe=(()=>{
     $('.wd-close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{cancelAnimationFrame(frame);frame=0;focusBefore?.focus();});
     dialog.addEventListener('click',event=>{
       const b=event.target.closest('button');if(!b)return;
-      if(b.dataset.tab){tab=b.dataset.tab;filter='全部';renderCards();}
+      if(b.dataset.tab&&!b.hidden){tab=b.dataset.tab;filter='全部';renderCards();}
       if(b.dataset.defaultEyes!==undefined){outfit.eyes='none';rebuild();renderSelection();status('已恢复默认表情');}
       if(b.dataset.filter){filter=b.dataset.filter;renderCards();}
-      if(b.dataset.item){const it=C.lookup.get(b.dataset.item);if(it.scope!=='all'&&shape!==it.scope)return;outfit[it.slot]=outfit[it.slot]===it.id?'none':it.id;rebuild();renderSelection();status(outfit[it.slot]==='none'?'已移除 '+it.name:it.name);}
+      if(b.dataset.item){const it=C.lookup.get(b.dataset.item);if((accessoriesOnly&&it.slot==='clothes')||(it.scope!=='all'&&shape!==it.scope))return;outfit[it.slot]=outfit[it.slot]===it.id?'none':it.id;rebuild();renderSelection();status(outfit[it.slot]==='none'?'已移除 '+it.name:it.name);}
       if(b.dataset.remove){outfit[b.dataset.remove]='none';rebuild();renderSelection();}
       if(b.dataset.view){
         if(b.dataset.view==='front'){rotation=0;tilt=0;turning=false;}
@@ -79,7 +79,10 @@ window.CabinWardrobe=(()=>{
         $('[data-view=turn]').setAttribute('aria-pressed',turning);
       }
     });
-    $('.wd-clear').onclick=()=>{outfit=CabinOutfit.normalize();rebuild();renderSelection();status('已清空当前搭配');};
+    $('.wd-clear').onclick=()=>{
+      outfit=CabinOutfit.normalize(accessoriesOnly?{clothes:outfit.clothes}:undefined,shape);
+      rebuild();renderSelection();status(accessoriesOnly?'已清空配饰与表情':'已清空当前搭配');
+    };
     $('.wd-save').onclick=()=>{
       try{if(callback){callback(CabinOutfit.normalize(outfit,shape));dialog.close();return;}
         perShape[shape]={...outfit};localStorage.setItem(storageKey,JSON.stringify({shape,color,perShape}));status('已保存到当前浏览器');
@@ -108,7 +111,7 @@ window.CabinWardrobe=(()=>{
     figure.clear();body=CabinBotArt.make(figure,shape,color);outfit=CabinOutfit.normalize(outfit,shape);model=CabinBotAccessories.build(shape,body,outfit);figure.add(model);
     body.shell.visible=!model.userData.wholeLook;CabinBotAccessories.poseEyes(body.eyes,model.getObjectByName('eyes'),outfit.eyes,0,outfit.eyes==='wink'?1:0,CabinBotAccessories.obscuresEyes(outfit.glasses),model);
     figure.position.y=-.52-body.bounds.min.y;model.traverse(o=>{if(o.isMesh)o.castShadow=true;});
-    $('.wd-name').textContent=C.lookup.get(outfit.clothes)?.name||CabinBotArt.shapes.find(s=>s.value===shape).name+' Bot';
+    $('.wd-name').textContent=(!accessoriesOnly&&C.lookup.get(outfit.clothes)?.name)||CabinBotArt.shapes.find(s=>s.value===shape).name+' Bot';
   }
   let shapeRequest=0;
   async function switchShape(next){
@@ -125,10 +128,12 @@ window.CabinWardrobe=(()=>{
     $('.wd-lock-note').hidden=tab==='配饰'||tab==='表情'||hasCollection(shape);
     for(const gender of ['女装','男装']){
       const n=C.items.filter(i=>i.slot==='clothes'&&i.gender===gender&&i.scope===shape).length;
-      dialog.querySelector('[data-tab="'+gender+'"]').textContent=gender+' · '+String(n).padStart(2,'0');
+      const button=dialog.querySelector('[data-tab="'+gender+'"]');
+      button.hidden=accessoriesOnly;
+      button.textContent=gender+' · '+String(n).padStart(2,'0');
     }
     dialog.querySelector('[data-tab="配饰"]').textContent='配饰 · '+String(availableAccessories().length).padStart(2,'0');
-    dialog.querySelector('#wdTitle').textContent=CabinBotArt.shapes.find(s=>s.value===shape).name+'衣橱';
+    dialog.querySelector('#wdTitle').textContent=CabinBotArt.shapes.find(s=>s.value===shape).name+(accessoriesOnly?'装扮预览':'衣橱');
     dialog.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));dialog.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.filter===filter));
     const list=tab==='表情'?expressions:C.items.filter(i=>tab==='配饰'?CabinOutfit.accessorySlots.has(i.slot)&&CabinOutfit.available(shape,i.slot,i.id)&&(filter==='全部'||i.slot===filter||i.gender===filter):i.gender===tab&&i.slot==='clothes'&&i.scope===shape);
     const cards=$('.wd-cards');cards.replaceChildren();
@@ -146,9 +151,9 @@ window.CabinWardrobe=(()=>{
     dialog.querySelectorAll('[data-item]').forEach(b=>{const i=C.lookup.get(b.dataset.item),on=outfit[i.slot]===i.id;b.setAttribute('aria-pressed',on);b.querySelector('.wd-check').textContent=on?'✓':'';});
     const reset=$('[data-default-eyes]');if(reset)reset.setAttribute('aria-pressed',outfit.eyes==='none');
     const chips=$('.wd-chips');chips.replaceChildren();
-    for(const [slot,id] of Object.entries(outfit)){if(id==='none')continue;const b=document.createElement('button');b.dataset.remove=slot;b.textContent=CabinOutfit.options[slot]?.styles[id]+' ×';b.setAttribute('aria-label','移除'+CabinOutfit.options[slot]?.styles[id]);chips.append(b);}
-    if(!chips.children.length){const s=document.createElement('span');s.textContent='素色也很好看，挑一件试试。';chips.append(s);}
-    $('.wd-name').textContent=C.lookup.get(outfit.clothes)?.name||CabinBotArt.shapes.find(s=>s.value===shape).name+' Bot';
+    for(const [slot,id] of Object.entries(outfit)){if(id==='none'||(accessoriesOnly&&slot==='clothes'))continue;const b=document.createElement('button');b.dataset.remove=slot;b.textContent=CabinOutfit.options[slot]?.styles[id]+' ×';b.setAttribute('aria-label','移除'+CabinOutfit.options[slot]?.styles[id]);chips.append(b);}
+    if(!chips.children.length){const s=document.createElement('span');s.textContent=accessoriesOnly?'尚未选择配饰或表情':'素色也很好看，挑一件试试。';chips.append(s);}
+    $('.wd-name').textContent=(!accessoriesOnly&&C.lookup.get(outfit.clothes)?.name)||CabinBotArt.shapes.find(s=>s.value===shape).name+' Bot';
   }
   let last=0;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -164,10 +169,13 @@ window.CabinWardrobe=(()=>{
     figure.rotation.set(tilt,rotation,0);renderer.render(scene,camera);frame=requestAnimationFrame(animate);
   }
   async function open(options={}){
-    init();focusBefore=document.activeElement;callback=options.onApply;opening=options;
+    init();focusBefore=document.activeElement;callback=options.onApply;opening=options;accessoriesOnly=options.accessoriesOnly===true;
     if(options.shape){shape=options.shape;color=options.color||'#27d875';outfit=CabinOutfit.normalize(options.outfit,shape);}
     else {let saved;try{saved=JSON.parse(localStorage.getItem(storageKey));}catch{}shape=CabinBotArt.shapes.some(s=>s.value===saved?.shape)?saved.shape:'drop';color=/^#[0-9a-f]{6}$/i.test(saved?.color)?saved.color:'#27d875';perShape=saved?.perShape&&typeof saved.perShape==='object'?saved.perShape:{};outfit=CabinOutfit.normalize(perShape[shape]||{clothes:'dropRose'},shape);}
-    tab=hasCollection(shape)?'女装':'配饰';filter='全部';rotation=0;tilt=0;zoom=1;turning=false;$('select').value=shape;$('select').disabled=!!callback;$('.wd-save').textContent=callback?'应用搭配':'保存搭配';$('[data-view=turn]').setAttribute('aria-pressed','false');status('');
+    $('.wd-panel').setAttribute('aria-label',accessoriesOnly?'配饰与表情':'服装和配饰');
+    $('.wd-footer').hidden=accessoriesOnly;
+    $('.wd-clear').textContent=accessoriesOnly?'清空配饰与表情':'清空搭配';
+    tab=!accessoriesOnly&&hasCollection(shape)?'女装':'配饰';filter='全部';rotation=0;tilt=0;zoom=1;turning=false;$('select').value=shape;$('select').disabled=!!callback;$('.wd-save').textContent=callback?'应用搭配':'保存搭配';$('[data-view=turn]').setAttribute('aria-pressed','false');status('');
     if(document.body.hasAttribute('data-wardrobe-page')){dialog.setAttribute('open','');document.getElementById('boot')?.remove();}else if(!dialog.open)dialog.showModal();
     rebuild();resize();renderCards();cancelAnimationFrame(frame);frame=requestAnimationFrame(animate);
   }
