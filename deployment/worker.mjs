@@ -182,7 +182,7 @@ function record(row) {
   const submitterName = label && !/^成员 [0-9]+$/.test(label)
     ? label.replace(/^(?:学生|助教) [0-9]+ · /u, '').trim()
     : '';
-  return {...data, id:row.id, createdAt:row.created_at, revision:row.revision, submitterName:submitterName || undefined};
+  return {...data, id:row.id, createdAt:row.created_at, revision:row.revision, submitterName};
 }
 
 function sharedProfile(packet,ownerDigest) {

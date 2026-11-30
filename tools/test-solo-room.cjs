@@ -8,7 +8,7 @@ const { webcrypto } = require('node:crypto');
 const source = name => readFileSync(path.join(__dirname, '..', name), 'utf8');
 const green = '#27d875';
 
-function openRoom(storage, hash = '', load) {
+function openRoom(storage, hash = '', load, verifiedSubmitters) {
   const requests = [], shown = [];
   let scheduled;
   const localStorage = {
@@ -28,7 +28,7 @@ function openRoom(storage, hash = '', load) {
       if (!load) throw new Error('offline');
       return { ok: true, json: async () => load(url) };
     },
-    CabinPublication: { botsEndpoint: '/api/community/bots' },
+    CabinPublication: { botsEndpoint: '/api/community/bots', verifiedSubmitters },
     CabinBotArt: { shapes: [{ value: 'orb', name: '圆球' }], colors: [{ value: green }] },
     CabinCharacters: { roles: [{ id: 'letter', job: '写信' }] },
     Cabin: { capacity: 100, bots: [], syncCommunityBots: records => shown.splice(0, shown.length, ...records), byId: id => shown.find(x=>x.id===id), showImportedBot() {}, toast() {} },
@@ -101,6 +101,16 @@ test('a just-submitted Bot remains discoverable and keeps its changed outfit aft
   const reopened=openRoom(storage);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(reopened.community.myBots().find(item=>item.id===id).outfit.clothes,'orbLeaf');
   assert.deepEqual(room.requests,[]);
+});
+
+test('verified submitters fill old profiles and defer to the published API', () => {
+  const id = 'post-' + 'a'.repeat(32);
+  const {catalog} = openRoom(new Map(), '', undefined, {[id]:'已核对姓名'});
+  const bot = {v:1, id, createdAt:123, name:'投稿伙伴', shape:'orb', color:green, instructions:'陪我聊天'};
+  assert.equal(catalog.fromCommunity(bot).submitterName,'已核对姓名');
+  assert.equal(catalog.fromCommunity({...bot, submitterName:'当前姓名'}).submitterName,'当前姓名');
+  assert.equal(catalog.fromCommunity({...bot, submitterName:''}).submitterName,'');
+  assert.equal(catalog.fromCommunity({...bot, id:'post-'+'b'.repeat(32)}).submitterName,'');
 });
 
 test('entering the cabin brings in public submissions across multiple pages', async () => {

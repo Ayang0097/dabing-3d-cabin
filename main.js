@@ -929,7 +929,7 @@
       const resident=byId(raw.id);
       const revision=raw.revision??0, residentRevision=resident?.revision??0;
       if(resident&&(residentRevision>revision||
-        (residentRevision===revision&&resident.submitterName===(raw.submitterName??''))))return resident;
+        (residentRevision===revision&&resident.submitterName===CabinBotCatalog.communitySubmitterName(raw))))return resident;
       return CabinBotCatalog.fromCommunity(raw)||resident;
     }
     const desired=new Map();

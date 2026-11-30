@@ -88,6 +88,12 @@ window.CabinBotCatalog = (() => {
     return {ok:true, record:{...info, id, createdAt:Date.now()}};
   }
 
+  function communitySubmitterName(raw) {
+    const name = Object.hasOwn(raw, 'submitterName')
+      ? raw.submitterName : window.CabinPublication?.verifiedSubmitters?.[raw.id];
+    return text(name);
+  }
+
   function fromCommunity(raw) {
     if (raw?.v !== 1 || !/^post-[a-f0-9]{32}$/.test(raw.id) || !Number.isFinite(raw.createdAt)) return null;
     const {name, job, instructions, shape, color, templateUrl, outfit} = raw;
@@ -96,7 +102,7 @@ window.CabinBotCatalog = (() => {
     const introduction = typeof raw.introduction === 'string' ? raw.introduction : '';
     let externalUrl='';
     try{const link=new URL(raw.externalUrl);if(link.protocol==='https:'&&!link.username&&!link.password)externalUrl=link.href;}catch{}
-    return {...info, ...(externalUrl?{externalUrl}:{}), introduction, submitterName:text(raw.submitterName), id:raw.id,
+    return {...info, ...(externalUrl?{externalUrl}:{}), introduction, submitterName:communitySubmitterName(raw), id:raw.id,
       createdAt:raw.createdAt, revision:raw.revision ?? 0, community:true, editable:raw.editable===true};
   }
 
@@ -178,5 +184,5 @@ window.CabinBotCatalog = (() => {
       about:capability?.about ?? (grok?'从 Grok 带来的小屋伙伴。':'带着自己的工作来到小屋，点开链接就能去找它。')
     };
   }
-  return {shapes, colors, defaultName, grokTemplateLink, prepare, prepareGrok, fromCommunity, all, save, update, remove, saveInstructions, roleOutfit, saveOutfit, definition};
+  return {shapes, colors, defaultName, grokTemplateLink, prepare, prepareGrok, fromCommunity, communitySubmitterName, all, save, update, remove, saveInstructions, roleOutfit, saveOutfit, definition};
 })();

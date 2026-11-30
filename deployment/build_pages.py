@@ -52,6 +52,19 @@ def bots_endpoint():
     return endpoint
 
 
+def verified_submitter_names():
+    raw = os.environ.get("CABIN_VERIFIED_SUBMITTERS", "").strip()
+    names = json.loads(raw) if raw else {}
+    if not isinstance(names, dict):
+        raise ValueError("Expected a mapping of public Bot IDs to verified submitter names.")
+    for identifier, name in names.items():
+        if not re.fullmatch(r"post-[0-9a-f]{32}", identifier) or not isinstance(name, str):
+            raise ValueError("Invalid Bot submitter entry.")
+        if not 0 < len(name.strip()) <= 40 or re.search(r"[\x00-\x1f\x7f]|(?:cabin|owner)_", name, re.I):
+            raise ValueError("Verified submitter entries must contain display names only.")
+    return names
+
+
 def build(output):
     output.mkdir(parents=True, exist_ok=True)
     classroom_version = asset_version(ROOT / "classroom" / "assets" / "room.css")
@@ -85,11 +98,18 @@ def build(output):
         version = copy_scene_script(filename, target)
         html = html.replace(f'src="{filename}"', f'src="{filename}?v={version}"')
     html = html.replace('href="house.css"', f'href="house.css?v={css_version}"')
-    html = html.replace("</head>", '<script src="site-config.js"></script>\n</head>', 1)
+    config = {
+        "botsEndpoint": endpoint,
+        "lazyModels": True,
+        "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb"),
+    }
+    # Approved names for already published posts while the old API is live.
+    if endpoint and (names := verified_submitter_names()):
+        config["verifiedSubmitters"] = names
+    site_config = output / "site-config.js"
+    site_config.write_text(f"window.CabinPublication = Object.freeze({json.dumps(config)});\n", encoding="utf-8")
+    html = html.replace("</head>", f'<script src="site-config.js?v={asset_version(site_config)}"></script>\n</head>', 1)
     (output / "index.html").write_text(html, encoding="utf-8")
-
-    config = json.dumps({"botsEndpoint": endpoint, "lazyModels": True, "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb")})
-    (output / "site-config.js").write_text(f"window.CabinPublication = Object.freeze({config});\n", encoding="utf-8")
     copy2(ROOT / "house.css", output / "house.css")
     for filename in UPLOAD_SHARED_SCRIPTS:
         target = output / filename

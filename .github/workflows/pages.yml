@@ -22,6 +22,7 @@ jobs:
       - name: Build public cabin
         env:
           CABIN_BOT_API: ${{ vars.CABIN_BOT_API }}
+          CABIN_VERIFIED_SUBMITTERS: ${{ secrets.CABIN_VERIFIED_SUBMITTERS }}
         run: python3 deployment/build_pages.py
       - uses: actions/upload-pages-artifact@v3
         with:

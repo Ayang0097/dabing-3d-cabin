@@ -495,8 +495,8 @@ window.CabinOutfitModelsReady.then(() => {
         CabinGrokTransfer.mount(body.querySelector('.grok-transfer'),b,{songs,drinks,rhymeBook,room:H.room},copyToClipboard,download);
       }
       const submitter=body.querySelector('.bot-submitter');
-      submitter.hidden=!b.submitterName;
-      submitter.textContent=b.submitterName?'投稿人 · '+b.submitterName:'';
+      submitter.hidden=!b.community;
+      submitter.textContent=b.community?'投稿人 · '+(b.submitterName||'待确认'):'';
       work.innerHTML=readyRole(b);
       const intro=work.firstElementChild;
       if(intro?.matches('p'))body.querySelector('.bot-bio').replaceChildren(intro);
