@@ -316,7 +316,8 @@ window.CabinCharacters = (() => {
     b.walkPhase+=dt*7.1*b.stride;
     const walkPhase=b.walkPhase,jump=(1-Math.cos(walkPhase))*.5;
     const breathe=Math.sin(t*1.95+b.phase), step=b.stride, seated=b.sitMix;
-    const stretch=b.fixedSize?0:.010*breathe+.060*step*(2*jump-1)-.105*seated;
+    b.audienceSettle=T.MathUtils.damp(b.audienceSettle??0,audience?.settle??0,6,dt);
+    const stretch=b.fixedSize?0:.010*breathe+.060*step*(2*jump-1)-.105*seated-b.audienceSettle;
     const impact=b.impact||0;
     const squash=b.fixedSize?0:.068*impact;
     // Only a shape or accessory wider than its cushion needs to tuck in.

@@ -179,7 +179,7 @@
   const barOrders=new Map(),barSpots=[{x:3.39,z:-1.39},{x:4.49,z:-1.39}];
   let nextDrinkTrip=90,nextSeatTrip=0;
   const seatTripLimit=6;
-  const audienceRandom=K.seeded(2547);
+  const audienceRandom=K.seeded(2547),seatGestureRandom=K.seeded(962);
   const inStageAisle=({x,z})=>x>-.78&&x<1.65&&z>-3.12&&z<1.10;
   function crossesOccupant(other,from,to,radius,margin){
     const p=other.root.position,clearance=radius+other.radius+margin,motion=other.seatMotion;
@@ -1112,7 +1112,41 @@
   function conversationNod(age,speaking){
     return speaking?.042*Math.sin(age*9):.048*(.5+.5*Math.sin(age*4.8));
   }
-  function audiencePose(b,talking,performing,beat,dt){
+  function closestSeatTurn(b,candidates,range,towardSeatmate=false){
+    const p=b.root.position;
+    let closestTurn=null,nearest=range*range;
+    for(const other of candidates){
+      if(other===b||other.seatMotion||(towardSeatmate&&other.hold?.kind!=='seat'))continue;
+      const q=other.root.position,dx=q.x-p.x,dz=q.z-p.z;
+      const distance=dx*dx+dz*dz;
+      if(distance>=nearest||Math.abs(q.y-p.y)>.65)continue;
+      const turn=yawDelta(b.root.rotation.y,Math.atan2(dx,dz));
+      if(Math.abs(turn)>(towardSeatmate?2.05:1.55))continue;
+      closestTurn=turn;nearest=distance;
+    }
+    return closestTurn;
+  }
+  function quietSeatGesture(b,hold,passers){
+    let gesture=hold.gesture;
+    if(gesture&&elapsed<gesture.start+gesture.duration)return gesture;
+    hold.gesture=null;
+    hold.nextGesture??=elapsed+1.2+seatGestureRandom()*5;
+    hold.nextLook??=elapsed+seatGestureRandom();
+    let turn=null;
+    if(elapsed>=hold.nextLook){
+      hold.nextLook=elapsed+.55+seatGestureRandom()*.55;
+      turn=closestSeatTurn(b,passers,1.35);
+      if(turn!=null)hold.nextLook=elapsed+5+seatGestureRandom()*3;
+    }
+    if(turn==null&&elapsed<hold.nextGesture)return null;
+    if(turn==null&&seatGestureRandom()<.38)turn=closestSeatTurn(b,bots,1.05,true);
+    hold.nextGesture=elapsed+6+seatGestureRandom()*7;
+    gesture={start:elapsed,duration:1.65+seatGestureRandom()*.9,turn,
+      side:seatGestureRandom()<.5?-1:1};
+    return hold.gesture=gesture;
+  }
+
+  function audiencePose(b,talking,performing,beat,dt,passers){
     const hold=b.hold;
     const seated=hold?.kind==='seat'&&b.seat!=null;
     const barChat=hold?.kind==='barChat'?hold.group:null;
@@ -1141,7 +1175,7 @@
           }
         }
       }
-      b.status=chat?'和邻座低声聊天':b.hasCup?'坐着慢慢喝':'坐着听歌';
+      b.status=chat?'和邻座低声聊天':b.hasCup?'坐着慢慢喝':performing?'坐着听歌':'坐着歇一会儿';
       if(chat){
         focus=partner.root.position;
         const age=elapsed-chat.start;
@@ -1175,11 +1209,24 @@
       pitch+=.073*pulse**3;
     }
     const amount=reduceMotion?.62:1;
-    const relaxed=seated&&!performing&&!hold.chat&&!talking;
-    const glance=relaxed ? .65+.24*Math.sin(elapsed*.54+b.phase) : 1;
-    const pose=b.audiencePose??={yaw:0,pitch:0,lean:0};
-    pose.yaw=T.MathUtils.clamp(offset,-.36,.36)*amount*glance;
-    pose.pitch=pitch*amount;pose.lean=lean*amount;
+    const relaxed=seated&&!performing&&!hold.chat&&!talking&&b.sipMix===0;
+    let yaw=T.MathUtils.clamp(offset,-.36,.36),settle=0;
+    if(relaxed){
+      yaw*=.65;
+      const gesture=quietSeatGesture(b,hold,passers);
+      if(gesture){
+        const progress=(elapsed-gesture.start)/gesture.duration;
+        const ease=T.MathUtils.smoothstep(progress,0,.26)*(1-T.MathUtils.smoothstep(progress,.65,1));
+        if(gesture.turn!=null){
+          yaw=T.MathUtils.lerp(yaw,T.MathUtils.clamp(gesture.turn,-.72,.72),ease);
+          pitch+=.083*ease;lean+=.045*Math.sign(gesture.turn)*ease;
+        }else{
+          pitch+=.065*ease;lean+=.18*gesture.side*ease;settle=.037*ease;
+        }
+      }
+    }else if(seated)hold.gesture=null;
+    const pose=b.audiencePose??={yaw:0,pitch:0,lean:0,settle:0};
+    pose.yaw=yaw*amount;pose.pitch=pitch*amount;pose.lean=lean*amount;pose.settle=settle*amount;
     return pose;
   }
 
@@ -1190,6 +1237,8 @@
     const performing=snd?.singing()||snd?.playingGuitar()||snd?.isBeating('beat');
     const beat=snd?.audienceBeat?.();
     tickBarChats();
+    const passers=!performing&&entered?bots.filter(b=>b.walk&&b.speed>.10):[];
+    if(!performing&&player.root.visible&&player.speed>.10)passers.push(player);
     for(const b of bots){const talking=isTalking(b);
       if(b.seatMotion)advanceSeatMotion(b,dt);
       else if(!talking&&b.walk)advance(b,dt);
@@ -1209,7 +1258,7 @@
       CabinCharacters.animate(b,tNow,dt,b.props.guitar?snd?.guitarCue(b.id):null,
         (b.id==='bar'&&barOrders.size>0)||!!snd?.isServing(b.id),!!snd?.isBeating(b.id),
         b.props.kit?snd?.kitCue(b.id):null,b.props.voice?snd?.vocalCue(b.id):null,
-        audiencePose(b,talking,performing,beat,dt));
+        audiencePose(b,talking,performing,beat,dt,passers));
     }
     tickSeatTrips(snd);
     // A later walker may have nudged an earlier one. Use the final positions
