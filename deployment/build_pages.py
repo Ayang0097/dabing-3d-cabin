@@ -98,10 +98,15 @@ def build(output):
         version = copy_scene_script(filename, target)
         html = html.replace(f'src="{filename}"', f'src="{filename}?v={version}"')
     html = html.replace('href="house.css"', f'href="house.css?v={css_version}"')
+    song_path = ROOT / "audio/san-yue-san.mp3"
     config = {
         "botsEndpoint": endpoint,
         "lazyModels": True,
         "hearthURL": "web-assets/hearth.glb?v=" + asset_version(ROOT / "web-assets/hearth.glb"),
+        "songFiles": {"san-yue-san": {
+            "url": "audio/san-yue-san.mp3?v=" + asset_version(song_path),
+            "bytes": song_path.stat().st_size,
+        }},
     }
     # Approved names for already published posts while the old API is live.
     if endpoint and (names := verified_submitter_names()):

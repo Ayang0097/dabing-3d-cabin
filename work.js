@@ -18,7 +18,8 @@ window.CabinOutfitModelsReady.then(() => {
   const audio=new Audio();audio.preload='none';audio.volume=.72;
   let sound=false,ctx=null,air=null,master=null,track=null,orderUntil=0,deliverDrink=null,cup=null,selectedDrink=null,sips=0,nextBeat=0,beatNum=0,tempo=86,beatUntil=0,currentResult=null,frameClock=0;
   let singer=null,bartender=null,drummer=null,suspendTimer;
-  let guitarDemo=null,kitPlayback=null,resumeSong=false;
+  let guitarDemo=null,kitPlayback=null,resumeSong=false,songLoad=null;
+  const songFiles=new Map();
   const cups=new Map();
   const drafts=new Map();
   const audioRate=24000, drumSteps=64, guitarStep=.63;
@@ -90,38 +91,102 @@ window.CabinOutfitModelsReady.then(() => {
     audio.muted=!sound;$('soundText').textContent=sound?'声音开':'声音关';$('sound').classList.toggle('muted',!sound);$('sound').setAttribute('aria-label',sound?'关闭声音':'打开声音');$('sound').setAttribute('aria-pressed',String(sound));}
   $('sound').classList.add('muted');$('sound').onclick=()=>setSound(!sound);
   function songTime(seconds){return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');}
+  function songPlaying(){return songLoad?.play??!audio.paused;}
+  function pauseTrack(){
+    if(songLoad)songLoad.play=false;
+    audio.pause();
+  }
   function syncMusic(){
     $('nowPlaying').hidden=!track;if(!track)return;$('songTitle').textContent=track.info+' · '+track.name;
-    const paused=audio.paused;$('pauseSong').textContent=paused?'▶':'Ⅱ';$('pauseSong').setAttribute('aria-label',paused?'继续演唱':'暂停演唱');
-    const seconds=Math.floor(audio.currentTime);
-    $('lyric').textContent=paused?'已暂停':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' / '+songTime(track.duration);
+    const paused=!songPlaying();
+    $('pauseSong').textContent=paused?'▶':'Ⅱ';
+    $('pauseSong').setAttribute('aria-label',paused?'继续演唱':'暂停演唱');
+    if(songLoad){$('lyric').textContent=paused?'已暂停 · 音频仍在加载':'正在加载整首歌…';return;}
+    $('lyric').textContent=paused?'已暂停':audio.readyState<3?'正在缓冲…':
+      songTime(Math.floor(audio.currentTime))+' / '+songTime(track.duration);
+  }
+  function bundledSong(file,expectedBytes){
+    if(songFiles.has(file))return songFiles.get(file);
+    const asset={url:null};
+    // Fetch the whole local recording once. The audio element can then seek
+    // and play without depending on further byte-range responses.
+    asset.ready=fetch(file,{signal:AbortSignal.timeout(45000)}).then(response=>{
+      if(response.status!==200)throw new Error('Incomplete song download');
+      return response.arrayBuffer();
+    }).then(bytes=>{
+      if(!bytes.byteLength||(expectedBytes&&bytes.byteLength!==expectedBytes))throw new Error('Incomplete song download');
+      asset.url=URL.createObjectURL(new Blob([bytes],{type:'audio/mpeg'}));
+    }).catch(error=>{
+      songFiles.delete(file);
+      throw error;
+    });
+    songFiles.set(file,asset);
+    return asset;
+  }
+  function clearSong(){
+    songLoad=null;track=null;singer=null;syncMusic();refreshMusic();
   }
   async function playSong(id,performer){
-    const s=songs.find(s=>s.id===id),source=s&&(window.CabinMedia?.[s.id]||s.file||s.stream);
+    const s=songs.find(s=>s.id===id),embedded=window.CabinMedia?.[id];
+    const published=window.CabinPublication?.songFiles?.[id];
+    const source=s&&(embedded||published?.url||s.file||s.stream);
     if(!source||!performer?.props.voice)return;
     stopBeat();stopGuitar();setSound(true);
-    if(track!==s||singer!==performer||audio.error){track=s;singer=performer;audio.src=source;}
+    if(track===s&&singer===performer&&songLoad){
+      songLoad.play=true;syncMusic();refreshMusic();return;
+    }
+    if(track!==s||singer!==performer||audio.error){
+      songLoad=null;track=s;singer=performer;
+      const asset=s.file&&!embedded&&/^https?:$/.test(location.protocol)?bundledSong(source,published?.bytes):null;
+      if(asset&&!asset.url){
+        const load={play:true};
+        songLoad=load;
+        audio.pause();audio.removeAttribute('src');audio.load();
+        syncMusic();refreshMusic();
+        try{await asset.ready;}
+        catch{
+          if(songLoad===load){clearSong();H.toast('《'+s.name+'》加载失败，请重新点歌。');}
+          return;
+        }
+        if(songLoad!==load)return;
+        songLoad=null;audio.src=asset.url;
+        if(!load.play){syncMusic();refreshMusic();return;}
+      }else audio.src=asset?.url||source;
+    }
     try{await audio.play();if(track===s&&singer===performer&&!audio.paused){H.notify('正在播放 '+s.info+'《'+s.name+'》',true);syncMusic();}}
     catch(error){
       if(error.name==='AbortError'||track!==s||singer!==performer)return;
-      track=null;singer=null;syncMusic();
-      H.toast(s.stream?'《'+s.name+'》音频暂未加载，请稍后重试。':'音频未能播放，请重新点歌或打开完整 HTML');
+      if(error.name==='NotAllowedError'&&audio.src.startsWith('blob:')){
+        syncMusic();H.toast('《'+s.name+'》已加载，请点击继续播放。');
+      }else{
+        clearSong();
+        H.toast(s.stream?'《'+s.name+'》音频暂未加载，请稍后重试。':'音频未能播放，请重新点歌或打开完整 HTML');
+        return;
+      }
     }
     refreshMusic();
   }
-  function pauseSong(){if(!track)return;if(audio.paused)playSong(track.id,singer);else{audio.pause();syncMusic();refreshMusic();}}
-  $('pauseSong').onclick=pauseSong;audio.onended=()=>{if(!track)return;H.notify(singer.name+' 唱完了《'+track.name+'》',true);track=null;singer=null;syncMusic();refreshMusic();};audio.ontimeupdate=syncMusic;
+  function pauseSong(){
+    if(!track)return;
+    if(songPlaying()){pauseTrack();syncMusic();refreshMusic();}
+    else playSong(track.id,singer);
+  }
+  $('pauseSong').onclick=pauseSong;
+  audio.onended=()=>{if(!track)return;H.notify(singer.name+' 唱完了《'+track.name+'》',true);clearSong();};
+  audio.ontimeupdate=audio.onwaiting=audio.onplaying=syncMusic;
   function setPaused(paused){
     if(paused){
-      resumeSong=!audio.paused;
-      if(resumeSong)audio.pause();
+      resumeSong=songPlaying();
+      if(resumeSong){pauseTrack();syncMusic();}
       if(sound&&ctx)ctx.suspend().catch(()=>{});
       return;
     }
     if(sound&&ctx)ctx.resume().catch(()=>{});
     if(resumeSong){
       resumeSong=false;
-      audio.play().then(syncMusic,()=>{syncMusic();refreshMusic();});
+      if(!track)return;
+      if(songLoad){songLoad.play=true;syncMusic();}
+      else audio.play().then(syncMusic,()=>{syncMusic();refreshMusic();});
     }
   }
 
@@ -203,7 +268,7 @@ window.CabinOutfitModelsReady.then(() => {
     const wasPlaying=guitarDemo?.performer===performer;
     stopGuitar();
     if(wasPlaying){refreshMusic();return;}
-    stopBeat();audio.pause();syncMusic();
+    stopBeat();pauseTrack();syncMusic();
     setSound(true);if(!ctx){H.toast('这个浏览器未开放音频');return;}
     guitarDemo={...playStageAudio(guitarPhrase(),()=>{guitarDemo=null;refreshMusic();}),performer};
     H.notify(performer.name+' 弹起了一段吉他',true);refreshMusic();
@@ -304,7 +369,7 @@ window.CabinOutfitModelsReady.then(() => {
   function playBeat(){const performer=selectedBot();if(!performer)return;
     const wasPlaying=drummer===performer&&(!!nextBeat||!!kitPlayback);stopBeat();
     if(wasPlaying){refreshSkill('beat');return;}
-    stopGuitar();if(track){audio.pause();syncMusic();}setSound(true);if(!ctx){H.toast('这个浏览器未开放音频');return;}
+    stopGuitar();if(track){pauseTrack();syncMusic();}setSound(true);if(!ctx){H.toast('这个浏览器未开放音频');return;}
     drummer=performer;
     if(performer.props.kit){
       const step=30/tempo;
@@ -408,7 +473,7 @@ window.CabinOutfitModelsReady.then(() => {
       const trial=guitar?'<button class="act" data-act="guitar">'+guitarAction+'</button>':'';
       const playlist=voice?songs.map((s,i)=>{
         const detail=s.info+(s.duration?' · '+songTime(s.duration):'')+(s.stream?' · 联网播放':'');
-        const action=singer===bot&&track===s&&!audio.paused?'暂停 Ⅱ':'点唱 ▷';
+        const action=singer===bot&&track===s&&songPlaying()?'暂停 Ⅱ':'点唱 ▷';
         return '<button class="choice" data-song="'+s.id+'"><span class="songnum">0'+(i+1)+'</span><span class="row-main"><b>'+s.name+'</b><small>'+detail+'</small></span><em>'+action+'</em></button>';
       }).join(''):'';
       return '<p>'+intro+'</p>'+trial+playlist;
@@ -665,7 +730,7 @@ window.CabinOutfitModelsReady.then(() => {
     if(d.act==='community'){H.open('community');return;}
     if(d.admit){H.visitWaitingGuest(d.admit);return;}
     if(d.bot){H.open('bot',d.bot);return;}if(d.go){H.goBot(d.go);return;}if(d.seat!==undefined){H.chooseSeat(H.room.seats[+d.seat]);return;}
-    if(d.song){if(singer===selectedBot()&&track?.id===d.song&&!audio.paused)pauseSong();else playSong(d.song,selectedBot());return;}
+    if(d.song){if(singer===selectedBot()&&track?.id===d.song&&songPlaying())pauseSong();else playSong(d.song,selectedBot());return;}
     if(d.drink!==undefined){orderDrink(+d.drink);return;}if(d.copyNote!==undefined){copyText(journal[+d.copyNote].text);return;}
     switch(d.act){case 'exit':H.backToDoor();break;case 'roster':H.open('roster');break;case 'createBot':H.open('creator');break;case 'sample':draft(H.selected()).transcript=sample;$('transcript').value=sample;break;case 'clip':clip();break;case 'letter':writeLetter();break;case 'rhyme':rhyme();break;case 'keep':if(currentResult)saveNote(currentResult.title,currentResult.text);break;case 'copy':if(currentResult)copyText(currentResult.text);break;case 'townKeep':{const o=CabinOrigins[draft(H.selected()).town||0];saveNote(o.name,o.desc+'\n'+o.links[0].url);break;}case 'guitar':playGuitar();break;case 'metronome':playBeat();break;case 'download':download('小屋口袋手记.txt',journal.map(n=>n.title+'\n'+n.text).join('\n\n────\n\n'));break;}
   }
@@ -694,7 +759,7 @@ window.CabinOutfitModelsReady.then(() => {
     }
   }
   function leave(){
-    stopBeat();stopGuitar();audio.pause();resumeSong=false;track=null;singer=null;syncMusic();
+    stopBeat();stopGuitar();pauseTrack();resumeSong=false;songLoad=null;track=null;singer=null;syncMusic();
     deliverDrink=null;orderUntil=0;bartender=null;selectedDrink=null;sips=0;sipBtn.hidden=true;
     H.player.hasCup=false;H.player.cup.visible=false;H.player.sipMix=0;sipTime=0;
   }
