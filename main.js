@@ -454,7 +454,8 @@
     ready.sort((a,b)=>a.hold.until-b.hold.until||a.ix-b.ix);
     for(const b of ready.slice(0,3)){
       if(beginSeatTrip(b,sound)){
-        nextSeatTrip=elapsed+2.3+Math.random()*1.2;
+        // In a busy room, this leaves time for about 20 Bots to take a first stroll in 3.5 minutes.
+        nextSeatTrip=elapsed+9.3+Math.random()*1.2;
         return;
       }
       b.hold.retryAt=elapsed+3+Math.random()*3;
