@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#261a13">
   <meta name="referrer" content="no-referrer">
   <title>上传我的 BOT · 大冰的小屋</title>
+  <script>if(parent!==window&&new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('upload-embedded');</script>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="upload.css">
   <script src="site-config.js" defer></script>
@@ -97,9 +98,9 @@
               <div class="upload-swatches" id="botColors"></div>
             </fieldset>
           </div>
-          <button type="button" class="upload-submit" id="visualWardrobe">打开可视化衣橱</button>
-          <details class="upload-wardrobe" id="botWardrobe">
-            <summary>配件与表情</summary>
+          <button type="button" class="upload-submit" id="visualWardrobe">打开 3D 试衣间 ↗</button>
+          <details class="upload-wardrobe" id="botWardrobe" open>
+            <summary>装饰和服装</summary>
             <div class="upload-outfit" id="botOutfit"></div>
           </details>
         </fieldset>

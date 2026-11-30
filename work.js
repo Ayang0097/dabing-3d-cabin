@@ -540,7 +540,7 @@ window.CabinOutfitModelsReady.then(() => {
       title('在店伙伴',CabinCommunity.enabled||settings?'Grok 双向迁移':'导入 Grok Bot');
       CabinGrokExchange.mount(body,copyToClipboard,settings);
     }
-    else if(which==='creator'){location.href=document.getElementById('uploadBot').href;return;}
+    else if(which==='submission'||which==='creator'){title('分享你的伙伴','公开投稿');CabinSubmission.mount(body);}
     else if(which==='editShared'){
       const b=H.byId(id);if(!b?.community||!b.editable||!CabinCommunity.owns(id))return;
       title('仅创建者可编辑',b.name);

@@ -709,3 +709,12 @@
 .boot-card{width:min(280px,calc(100vw - 48px))}.boot-card strong{font-size:20px;letter-spacing:.08em}.boot-card p{margin:5px 0 22px;color:#d1b99c;font-size:13px}.boot-mark{font-size:28px;color:#e7b976;margin-bottom:10px}.boot-track{height:6px;overflow:hidden;border-radius:8px;background:#ffffff25}.boot-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ba8550,#f1d395);transition:width .25s ease}.boot-card small{display:block;margin-top:12px;color:#cbb394;font-size:12px}
 
 .dock a.post-entry{color:inherit;text-decoration:none;box-shadow:none;backdrop-filter:none;letter-spacing:normal}
+
+/* Keep the live room and camera behind the submission sidebar. */
+#drawer.submission-panel{width:min(560px,calc(100% - 24px));display:flex;flex-direction:column;overflow:hidden}
+#drawer.submission-panel .drawer-head{flex:none}
+#drawer.submission-panel #drawerBody{padding:0;flex:1;min-height:0;overflow:hidden}
+#drawer.submission-panel #drawerBody>iframe{display:block;width:100%;height:100%;border:0;background:transparent}
+#drawer.submission-fitting{inset:14px;width:calc(100% - 28px);max-width:none;z-index:20}
+#drawer.submission-fitting .drawer-head{display:none}
+@media(max-width:600px){#drawer.submission-panel{right:8px;left:auto;top:58px;bottom:66px;width:calc(100% - 16px)}#drawer.submission-fitting{inset:8px;width:calc(100% - 16px)}}

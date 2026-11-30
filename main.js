@@ -1270,7 +1270,8 @@
   $('drawer').style.setProperty('--drawer-wood',`url("${drawerWood}")`);
   let exhibitReturn=null;
   function openPanel(which,id){
-    if(which==='creator'){location.href=$('uploadBot').href;return;}
+    if(which==='creator')which='submission';
+    if(which!=='submission')window.CabinSubmission?.dispose();
     if(publicSite&&which==='exchange')return;
     if(!entered&&which!=='origins'&&which!=='exhibit'&&which!=='exchange')return;
     if(which==='exhibit'&&!room.exhibits.some(e=>e.city===id))return;
@@ -1298,6 +1299,7 @@
     }
   }
   function close(){
+    window.CabinSubmission?.dispose();
     if(exhibitDialog.open)exhibitDialog.close();
     exhibitReturn=null;drawerMode=null;selectedId=null;
     $('drawer').hidden=true;main.classList.remove('panel-open');
@@ -1531,6 +1533,7 @@
       if(moveKey&&(player.seat!==null||player.seatMotion))stand(true);
     }
   });document.addEventListener('keyup',e=>keys.delete(e.code));
+  $('uploadBot').onclick=e=>{e.preventDefault();openPanel('submission');};
   $('enter').onclick=enter;$('closeDrawer').onclick=close;$('standBtn').onclick=()=>stand();
   for(const b of document.querySelectorAll('[data-open]'))b.onclick=()=>openPanel(b.dataset.open);
   let last=performance.now(),raf=0,nextFrame=0,previousRate=0,botMotionUntil=0;

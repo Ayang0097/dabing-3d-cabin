@@ -1,5 +1,8 @@
 (() => {
   const $ = id => document.getElementById(id);
+  const embedded = document.documentElement.classList.contains('upload-embedded');
+  const parentOrigin = document.referrer ? new URL(document.referrer).origin : location.origin;
+  const notifyRoom = data => {if (embedded) parent.postMessage(data, parentOrigin === 'null' ? '*' : parentOrigin);};
   const form = document.querySelector('[data-mode="upload"]');
   const submit = form.querySelector('[type=submit]');
   const status = $('post-status');
@@ -119,6 +122,7 @@
       } catch {}
       viewer.remove();
       viewer = null;
+      notifyRoom({type:'cabin-submission-fitting', open:false});
       visual.focus();
     }
     visual.addEventListener('click', () => {
@@ -137,6 +141,7 @@
       document.body.append(viewer);
       viewer.addEventListener('cancel', event => {event.preventDefault();closeViewer();});
       viewer.showModal();
+      notifyRoom({type:'cabin-submission-fitting', open:true});
     });
     window.addEventListener('message', event => {
       if (!viewer || event.source !== viewer.querySelector('iframe').contentWindow || event.origin !== location.origin) return;
@@ -422,6 +427,15 @@
     else uploadKey.value = '';
     updateSubmit();
   });
+  if (embedded) {
+    const switchLink = $('uploadSwitch');
+    const url = new URL(switchLink.href);
+    url.searchParams.set('embed', '1');
+    switchLink.href = url.href;
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !document.querySelector('.upload-visual-viewer')) notifyRoom({type:'cabin-submission-close'});
+    });
+  }
   updateSubmit();
   if (!request) setStatus('上传服务暂未启用。', true);
 
@@ -466,8 +480,18 @@
         ? await request('bots/' + activeBot.id, payload, 'PATCH')
         : await request('bots', payload);
       if (/^post-[a-f0-9]{32}$/.test(result.bot?.id)) {
-        memberKey = '';
-        location.replace('./#bot=' + result.bot.id);
+        if (embedded) {
+          if (editing) {
+            activeBot = {...activeBot, ...result.bot};
+            bots.set(activeBot.id, activeBot);
+            choice.selectedOptions[0].textContent = activeBot.name;
+          }
+          setStatus('已保存并公开，可以关闭侧栏继续逛小屋。');
+          notifyRoom({type:'cabin-submission-saved'});
+        } else {
+          memberKey = '';
+          location.replace('./#bot=' + result.bot.id);
+        }
       } else throw new Error('没有收到确认，请稍后重试。');
     } catch (error) {
       showError(error);
