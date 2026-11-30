@@ -336,7 +336,18 @@ window.CabinCharacters = (() => {
     const walkPhase=b.walkPhase,jump=(1-Math.cos(walkPhase))*.5;
     const breathe=Math.sin(t*1.95+b.phase), step=b.stride, seated=b.sitMix;
     b.audienceSettle=T.MathUtils.damp(b.audienceSettle??0,audience?.settle??0,6,dt);
-    const stretch=b.fixedSize?0:.010*breathe+.060*step*(2*jump-1)-.105*seated-b.audienceSettle;
+    // Ease from the ordinary idle pose into staggered, grounded breathing on a seat.
+    const resting=b.fixedSize||(!b.seatMotion&&b.seat==null)?0:seated*(1-Math.min(step,1));
+    const period=3.25+.28*((b.ix*3)%5);
+    const phase=t/period+b.ix*.382;
+    const breathPhase=phase-Math.floor(phase);
+    const {smootherstep,clamp}=T.MathUtils;
+    const inhale=smootherstep(breathPhase,0,.38);
+    const exhale=1-smootherstep(breathPhase,.40,.92);
+    const recoil=Math.sin(Math.PI*clamp((breathPhase-.78)/.20,0,1))**2;
+    const seatedBreath=.063*inhale*exhale-.009*recoil-.021;
+    const stretch=b.fixedSize?0:T.MathUtils.lerp(.010*breathe,seatedBreath,resting)
+      +.060*step*(2*jump-1)-.105*seated-b.audienceSettle;
     const impact=b.impact||0;
     const squash=b.fixedSize?0:.068*impact;
     // Only a shape or accessory wider than its cushion needs to tuck in.
@@ -352,7 +363,7 @@ window.CabinCharacters = (() => {
     b.motion.scale.set(1-.50*stretch,1+stretch-squash,1-.47*stretch);
     b.audiencePitch=T.MathUtils.damp(b.audiencePitch??0,audience?.pitch??0,6,dt);
     b.audienceLean=T.MathUtils.damp(b.audienceLean??0,audience?.lean??0,6,dt);
-    b.motion.rotation.z=.018*breathe+.072*step*Math.sin(walkPhase*.5)+b.audienceLean;
+    b.motion.rotation.z=.018*breathe*(1-resting)+.072*step*Math.sin(walkPhase*.5)+b.audienceLean;
     b.motion.rotation.x=.028*step+(b.seatMotion?.lean??0)+b.audiencePitch;
     if(impact>.001){
       const yaw=b.root.rotation.y,cos=Math.cos(yaw),sin=Math.sin(yaw);
@@ -366,7 +377,7 @@ window.CabinCharacters = (() => {
       b.motion.position.z=-pivot*Math.cos(b.motion.rotation.z)*Math.sin(b.motion.rotation.x);
     }
     const swayAmplitude=b.listening||b.seatMotion?.seated>.02 ? .045 : .13;
-    const sway=swayAmplitude*Math.sin(t*.77+b.phase);
+    const sway=(1-resting)*swayAmplitude*Math.sin(t*.77+b.phase);
     b.frame.rotation.y=T.MathUtils.damp(b.frame.rotation.y,sway+(audience?.yaw??0),10,dt);
     updateVisualHeight(b);
     const footprint=(1-.20*jump*step)*(1-.56*seated);
