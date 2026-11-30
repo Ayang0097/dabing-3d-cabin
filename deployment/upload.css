@@ -331,20 +331,55 @@
 .upload-outfit label{font-weight:650;font-size:15px}
 .upload-outfit select{width:100%;min-width:0;min-height:48px;padding:10px 12px;border:1px solid #9f856a;border-radius:7px;background:#fff7e7;color:var(--ink);font:inherit}
 #visualWardrobe{width:100%;justify-content:center;margin:20px 0;background:#e7eddf;color:#29473d;border:1px solid #95ad90}
-.upload-embedded{color-scheme:dark;--ink:#f4e5ce;--quiet:#d8c4a7;--wood:#f2d29b}
+.upload-embedded{color-scheme:dark;--ink:#f4e5ce;--quiet:#e0d0b8;--wood:#f2d29b;background:transparent;overscroll-behavior:contain;scrollbar-color:#9d8060 transparent;scrollbar-width:thin}
 .upload-embedded .cabin-upload{background:transparent}
-.upload-embedded .upload-page{display:block;min-height:0;padding:18px 22px 28px}
+.upload-embedded .upload-page{display:block;min-height:0;padding:12px 14px 18px}
 .upload-embedded .upload-backdrop,.upload-embedded .upload-back,.upload-embedded .upload-page::before{display:none}
 .upload-embedded .upload-sheet{width:100%;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none}
-.upload-embedded .upload-heading h1{font-size:22px}
-.upload-embedded .upload-heading{padding-bottom:12px;margin-bottom:18px;border-color:#c1a17e66}
-.upload-embedded .upload-field :is(input,select,textarea),.upload-embedded .upload-outfit select{background:#302317;border-color:#957c60;color:#f5e8d6}
-.upload-embedded .upload-field :is(input,textarea)::placeholder{color:#c8b59d}
+.upload-embedded .upload-heading h1{font-size:18px}
+.upload-embedded .upload-heading{align-items:center;padding-bottom:7px;margin-bottom:12px;border-color:#dbc4a24d}
+.upload-embedded .upload-switch{font-size:13px;padding-block:5px}
+.upload-embedded .upload-form{gap:12px}
+.upload-embedded .upload-fields,.upload-embedded .upload-outfit{gap:9px 10px}
+.upload-embedded .upload-field,.upload-embedded .upload-outfit>div{gap:4px}
+.upload-embedded .upload-field label,.upload-embedded .upload-outfit label,.upload-embedded .upload-palette legend{font-size:13px}
+.upload-embedded .upload-field :is(input,select,textarea),.upload-embedded .upload-outfit select {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  background: rgb(27 19 14 / 65%);
+  border-color: #b79c7a85;
+  color: #fff2e1;
+  font-size: 14px;
+}
+.upload-embedded select option{background:#372a20;color:#fff2e1}
+.upload-embedded .upload-field :is(input,textarea)::placeholder{color:#ddcbb4}
 .upload-embedded .upload-link-help,.upload-embedded .upload-hint a{color:#e2c79e}
-.upload-embedded .upload-preview{background:#63442d}
+.upload-embedded .upload-preview{min-height:64px;background:rgb(91 64 44 / 48%)}
+.upload-embedded .upload-group>legend,.upload-embedded .upload-wardrobe summary{font-size:15px}
+.upload-embedded .upload-outfit{margin-top:8px}
+.upload-embedded #visualWardrobe{min-height:38px;margin:12px 0}
+.upload-embedded .upload-quiet{background:#2d211bb8;border-color:#b79c7a85;color:var(--ink)}
+.upload-embedded .upload-quiet:not(:disabled):hover{background:#4c382c}
 .upload-embedded .upload-submit:not(#visualWardrobe){background:#f2d29b;color:#302719}
 .upload-embedded .upload-submit:disabled{opacity:.55}
 .upload-embedded .upload-status[data-error]{color:#ffb991}
-.upload-embedded .upload-wardrobe summary{font-size:18px;font-weight:700;margin-top:6px;cursor:pointer}
+.upload-embedded .upload-wardrobe summary{font-weight:700;margin-top:6px;cursor:pointer}
 .upload-embedded .upload-visual-viewer{width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;margin:0}
 .upload-embedded .upload-swatch input:checked+span{outline-color:#f2d29b}
+
+@media (min-width: 360px) and (max-width: 480px) {
+  .upload-embedded .upload-fields:not(:has(> [hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .upload-embedded .upload-source { align-items: end; }
+  .upload-embedded .upload-appearance {
+    grid-template-columns: 68px minmax(0, 1fr);
+    grid-template-areas: "preview shape" "preview palette";
+    gap: 6px 10px;
+  }
+}
+@media (pointer: coarse) {
+  .upload-embedded .upload-field :is(input,select,textarea), .upload-embedded .upload-outfit select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
