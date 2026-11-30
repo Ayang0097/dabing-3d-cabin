@@ -242,6 +242,38 @@ window.buildFolkRoom = function(scene) {
     table:surface.seatFabric(0x7a8c77),
     bar:surface.seatFabric(0x657c6d),tea:surface.seatFabric(0xb59d77)
   };
+  function staggerSeatedPositions(){
+    const alongOffsets=[-.90,.72,.34,-.82,.93,-.27,.60,-.72,.06,.91,-.59,-.04,.42];
+    const depthOffsets=[-.60,.27,.96,-.80,.16,.72,-.19,-1,.43,.87,-.35,.06,-.66];
+    const rows=new Map();
+    for(const seat of seats){
+      if(!seat.bench||!seat.rowName||!seat.padSize)continue;
+      if(!rows.has(seat.rowName))rows.set(seat.rowName,[]);
+      rows.get(seat.rowName).push(seat);
+    }
+    for(const row of rows.values()){
+      if(row.length<2)continue;
+      const phase=row[0].id;
+      for(const [i,seat] of row.entries()){
+        // Keep the original cushion and move the seated Bot inside its usable surface.
+        const [width,depth]=seat.padSize;
+        const along=width*.073*alongOffsets[(phase+i)%alongOffsets.length];
+        const forward=depth*.12*depthOffsets[(phase+i)%depthOffsets.length];
+        const cos=Math.cos(seat.yaw),sin=Math.sin(seat.yaw);
+        seat.cushion={x:seat.x,z:seat.z};
+        seat.x+=along*cos+forward*sin;
+        seat.z+=forward*cos-along*sin;
+      }
+      for(const [i,seat] of row.entries()){
+        // Closely spaced neighbors share the available clearance.
+        for(const neighbor of [row[i-1],row[i+1]]){
+          if(!neighbor)continue;
+          const gap=Math.hypot(seat.x-neighbor.x,seat.z-neighbor.z);
+          seat.benchRadius=Math.min(seat.benchRadius,gap*.5-.010);
+        }
+      }
+    }
+  }
   function seatRow(name,x,z,yaw,length,height,cloth,count,baseCloth){
     const depth=.34,cos=Math.cos(yaw),sin=Math.sin(yaw);
     const floorMat=!!baseCloth;
@@ -403,6 +435,7 @@ window.buildFolkRoom = function(scene) {
   seatRow('书角茶案长椅',-2.31,4.47,-Math.PI/2,.87,.388,benchCloth.tea,3);
   seatRow('听歌拼桌长椅',2.01,.79,Math.PI,1.33,.388,benchCloth.tea,5);
   seatRow('彩旗边桌长椅',5.52,3.06,Math.PI/2,1.27,.388,benchCloth.tea,5);
+  staggerSeatedPositions();
   exhibits.push(chongqing.exhibit,...makeNineFixtures({room,roofAndFront,doors,obstacle}),...makeMusicExhibits(room,fixtures));
   const fuzhou=CabinBranchBadges.makeFuzhou(room);
   const fuzhouIndex=exhibits.findIndex(exhibit=>exhibit.city==='福州');

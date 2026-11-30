@@ -145,7 +145,8 @@
   }
   for(const s of room.seats){
     const size=s.pickSize||[.60,.91,.56];
-    s.hit=makeProxy(...size,s.x,s.pickY??.47,s.z,{kind:'seat',seat:s});
+    const {x,z}=s.cushion??s;
+    s.hit=makeProxy(...size,x,s.pickY??.47,z,{kind:'seat',seat:s});
     if(s.bench){s.hit.rotation.y=s.yaw;s.hit.updateMatrixWorld();}
   }
   for(const l of room.landmarks){

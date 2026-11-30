@@ -107,8 +107,9 @@ window.drawCabinPlan = function drawCabinPlan(ctx, room, compact) {
     ctx.restore();
   }
   for (const seat of room.seats) {
+    const {x,z}=seat.cushion??seat;
     ctx.save();
-    ctx.translate(seat.x,seat.z);
+    ctx.translate(x,z);
     ctx.rotate(-seat.yaw);
     if (seat.padSize) {
       const [width,depth]=seat.padSize;
@@ -123,7 +124,7 @@ window.drawCabinPlan = function drawCabinPlan(ctx, room, compact) {
         const cos=Math.abs(Math.cos(seat.yaw)),sin=Math.abs(Math.sin(seat.yaw));
         const rx=seat.roundPad?width/2:(cos*width+sin*depth)/2;
         const rz=seat.roundPad?depth/2:(sin*width+cos*depth)/2;
-        cushions.push({x:seat.x,z:seat.z,rx,rz});
+        cushions.push({x,z,rx,rz});
       }
     } else if (seat.stool) {
       disk(0,0,seat.pickSize ? .17 : .21,'#d5b891',ink);
