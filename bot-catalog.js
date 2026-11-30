@@ -96,7 +96,8 @@ window.CabinBotCatalog = (() => {
     const introduction = typeof raw.introduction === 'string' ? raw.introduction : '';
     let externalUrl='';
     try{const link=new URL(raw.externalUrl);if(link.protocol==='https:'&&!link.username&&!link.password)externalUrl=link.href;}catch{}
-    return {...info, ...(externalUrl?{externalUrl}:{}), introduction, id:raw.id, createdAt:raw.createdAt, revision:raw.revision ?? 0, community:true, editable:raw.editable===true};
+    return {...info, ...(externalUrl?{externalUrl}:{}), introduction, submitterName:text(raw.submitterName), id:raw.id,
+      createdAt:raw.createdAt, revision:raw.revision ?? 0, community:true, editable:raw.editable===true};
   }
 
   function all() {

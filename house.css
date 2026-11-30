@@ -580,6 +580,7 @@
 .bot-card-preview {width:72px;height:72px}
 .bot-card-preview .portrait {width:66px;height:66px}
 #drawerBody .bot-bio p {margin:0;color:var(--drawer-ink);text-wrap:pretty}
+#drawerBody .bot-submitter {margin:0 0 6px;color:var(--drawer-accent);font-size:.875rem;overflow-wrap:anywhere}
 .bot-template-name {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;margin-bottom:4px}
 .bot-template-name small {font-size:11px;color:var(--drawer-accent)}
 .bot-template-name strong {font-size:14px;font-weight:650}

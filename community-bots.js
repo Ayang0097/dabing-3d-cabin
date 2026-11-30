@@ -227,7 +227,7 @@ window.CabinCommunity = (() => {
           const name = document.createElement('b');
           name.textContent = record.name;
           const job = document.createElement('small');
-          job.textContent = record.job;
+          job.textContent = record.job + (record.submitterName ? ' · 投稿人 ' + record.submitterName : '');
           title.append(name, job);
           row.append(title);
           row.onclick = () => visit(profile);

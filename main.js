@@ -895,7 +895,10 @@
     }
     function latest(raw){
       const resident=byId(raw.id);
-      return resident&&(resident.revision??0)>=(raw.revision??0)?resident:CabinBotCatalog.fromCommunity(raw)||resident;
+      const revision=raw.revision??0, residentRevision=resident?.revision??0;
+      if(resident&&(residentRevision>revision||
+        (residentRevision===revision&&resident.submitterName===(raw.submitterName??''))))return resident;
+      return CabinBotCatalog.fromCommunity(raw)||resident;
     }
     const desired=new Map();
     const privateGuests=bots.filter(b=>!b.community);
@@ -909,7 +912,7 @@
       if(record?.id===featuredId)desired.set(record.id,record);
     }
     const reading=byId(selectedId);
-    const readingRevision=reading?.revision;
+    const readingRevision=reading?.revision, readingSubmitter=reading?.submitterName;
     if(reading?.community&&desired.size<limit&&!desired.has(reading.id)){
       const raw=incoming.get(reading.id);
       desired.set(reading.id,raw?latest(raw):reading);
@@ -940,7 +943,9 @@
     if(changed){
       $('botCount').textContent=String(bots.length).padStart(2,'0');
       if(drawerMode==='roster')window.CabinWork?.render('roster');
-      if(drawerMode==='bot'&&reading?.community&&byId(reading.id)?.revision!==readingRevision){
+      const current=reading&&byId(reading.id);
+      if(drawerMode==='bot'&&reading?.community&&
+        (current?.revision!==readingRevision||current?.submitterName!==readingSubmitter)){
         window.CabinWork?.render('bot',reading.id);
       }
     }

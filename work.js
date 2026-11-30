@@ -467,7 +467,10 @@ window.CabinOutfitModelsReady.then(() => {
         body.innerHTML=`<div class="bot-card">
           <div class="bot-intro">
             <div class="bot-card-preview"><img class="portrait" alt=""></div>
-            <div class="bot-bio"></div>
+            <div>
+              <p class="bot-submitter" hidden></p>
+              <div class="bot-bio"></div>
+            </div>
           </div>
           <section class="bot-social" aria-label="互动动作">
             <h3>一起玩</h3>
@@ -491,6 +494,9 @@ window.CabinOutfitModelsReady.then(() => {
         work=body.querySelector('.bot-work');work.dataset.botId=id;work.dataset.revision=revision;
         CabinGrokTransfer.mount(body.querySelector('.grok-transfer'),b,{songs,drinks,rhymeBook,room:H.room},copyToClipboard,download);
       }
+      const submitter=body.querySelector('.bot-submitter');
+      submitter.hidden=!b.submitterName;
+      submitter.textContent=b.submitterName?'投稿人 · '+b.submitterName:'';
       work.innerHTML=readyRole(b);
       const intro=work.firstElementChild;
       if(intro?.matches('p'))body.querySelector('.bot-bio').replaceChildren(intro);

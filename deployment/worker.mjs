@@ -15,6 +15,8 @@ const maxName = 120;
 const maxIntro = 1200;
 const maxTemplateHtml = 256_000;
 const emptyTemplateProfile = Object.freeze({name:'', introduction:''});
+const selectBotProfiles = 'SELECT b.*, m.label AS member_label FROM community_bots AS b ' +
+  'LEFT JOIN cabin_members AS m ON m.id = b.member_id';
 const encoder = new TextEncoder();
 
 class RequestError extends Error {
@@ -175,7 +177,8 @@ function profileData(packet, saved) {
 
 function record(row) {
   const {ownerDigest,...data}=JSON.parse(row.data);
-  return {...data, id:row.id, createdAt:row.created_at, revision:row.revision};
+  const submitterName = row.member_label?.replace(/^(?:学生|助教) [0-9]+ · /u, '').trim();
+  return {...data, id:row.id, createdAt:row.created_at, revision:row.revision, submitterName:submitterName || undefined};
 }
 
 function sharedProfile(packet,ownerDigest) {
@@ -204,7 +207,7 @@ async function createSharedBot(db, payload) {
   const id='post-'+packet.requestId, data=sharedProfile(packet,await keyDigest(payload.ownerKey));
   const written=await db.prepare('INSERT INTO community_bots (id, created_at, data, member_id) VALUES (?, ?, ?, NULL) ON CONFLICT(id) DO NOTHING')
     .bind(id,Date.now(),data).run();
-  const row=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+  const row=await db.prepare(selectBotProfiles + ' WHERE b.id = ?').bind(id).first();
   if (!row || row.data!==data) throw new RequestError(409, '这个 Bot 编号已使用，请重新提交。');
   return {bot:record(row),created:written.meta.changes===1};
 }
@@ -219,7 +222,7 @@ async function editSharedBot(db,id,payload) {
   const changed=await db.prepare("UPDATE community_bots SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND json_extract(data, '$.ownerDigest') = ?")
     .bind(data,id,revision,ownerDigest).run();
   if (changed.meta.changes!==1) throw new RequestError(409,'这位 Bot 已被别人修改，请重新打开后再编辑。');
-  const updated=await db.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+  const updated=await db.prepare(selectBotProfiles + ' WHERE b.id = ?').bind(id).first();
   return {bot:record(updated)};
 }
 
@@ -228,17 +231,17 @@ async function listBots(db, before, memberId) {
     throw new RequestError(400, '投稿名册页码无效。');
   }
   const conditions = [], values = [];
-  if (memberId === null) conditions.push('member_id IS NULL');
+  if (memberId === null) conditions.push('b.member_id IS NULL');
   else if (memberId) {
-    conditions.push('member_id = ?');
+    conditions.push('b.member_id = ?');
     values.push(memberId);
   }
   if (before) {
-    conditions.push('seq < ?');
+    conditions.push('b.seq < ?');
     values.push(Number(before));
   }
   const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
-  const rows = await db.prepare('SELECT * FROM community_bots' + where + ' ORDER BY seq DESC LIMIT ?')
+  const rows = await db.prepare(selectBotProfiles + where + ' ORDER BY b.seq DESC LIMIT ?')
     .bind(...values, pageSize + 1).all();
   return {
     bots:rows.results.slice(0, pageSize).map(record),
@@ -307,7 +310,7 @@ async function publishBot(env, payload) {
     'INSERT INTO community_bots (id, created_at, data, member_id) SELECT ?, ?, ?, ? ' +
     'WHERE ' + gate.sql + ' ON CONFLICT(id) DO NOTHING'
   ).bind(id, Date.now(), data, authorized.memberId, ...gate.values);
-  const select = env.DB.prepare('SELECT * FROM community_bots WHERE id = ? AND ' + gate.sql).bind(id, ...gate.values);
+  const select = env.DB.prepare(selectBotProfiles + ' WHERE b.id = ? AND ' + gate.sql).bind(id, ...gate.values);
   const [written, read] = await env.DB.batch([insert, select]);
   const row = read.results[0];
   if (!row) throw new RequestError(403, '上传密钥已更换，请向屋主核对。');
@@ -332,7 +335,7 @@ async function editBot(db, id, payload) {
   const update = db.prepare('UPDATE community_bots SET data = ?, revision = revision + 1 ' +
     'WHERE id = ? AND member_id = ? AND revision = ? AND ' + gate.sql)
     .bind(data, id, memberId, revision, ...gate.values);
-  const select = db.prepare('SELECT * FROM community_bots WHERE id = ? AND member_id = ? AND ' + gate.sql)
+  const select = db.prepare(selectBotProfiles + ' WHERE b.id = ? AND b.member_id = ? AND ' + gate.sql)
     .bind(id, memberId, ...gate.values);
   const [changed, refreshed] = await db.batch([update, select]);
   if (!refreshed.results[0]) throw new RequestError(403, '上传密钥已更换，请向屋主核对。');
@@ -447,7 +450,7 @@ export default {
       if (request.method === 'GET') {
         if (pathname === botsPath) return reply(200, await listBots(env.DB, searchParams.get('before')));
         if (isBot) {
-          const row = await env.DB.prepare('SELECT * FROM community_bots WHERE id = ?').bind(id).first();
+          const row = await env.DB.prepare(selectBotProfiles + ' WHERE b.id = ?').bind(id).first();
           if (row) return reply(200, {bot:record(row)});
         }
       }
