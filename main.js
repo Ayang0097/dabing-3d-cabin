@@ -175,6 +175,14 @@
   makeProxy(1.85,1.85,.14,-3.25,2.35,-5.34,{kind:'xitangStory',hint:'西塘小屋 · 看介绍'});
   makeProxy(1.55,1.28,.14,-5.05,2.96,-5.34,{kind:'xitangStory',hint:'西塘小屋 · 看介绍'});
   const cardSpots={singer:{x:-4.33,z:-2.04},vocal:{x:-2.3,z:-1.61},beat:{x:-.13,z:-3.20},bar:{x:3.7,z:-1.2}};
+  const seatGazes=room.seats.map(seat=>{
+    const random=K.seeded(2701+seat.id*433);
+    const [x,,z]=art.vocalSpot;
+    const stageTurn=T.MathUtils.clamp(yawDelta(seat.yaw,Math.atan2(x-seat.x,z-seat.z)),-.82,.82);
+    const offset=(random()-.5)*.44;
+    // Each seat has a repeatable resting angle, with some turned farther toward the singer.
+    return random()<.62?stageTurn*(.72+.28*random())+offset*.24:stageTurn*.32+offset;
+  });
   function toast(msg){$('toast').textContent=msg;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2600);}
   function notify(msg,force=false){if(!entered||(!force&&elapsed-lastEvent<5))return;$('ambientEvent').textContent=msg;lastEvent=elapsed;}
   const barOrders=new Map(),barSpots=[{x:3.39,z:-1.39},{x:4.49,z:-1.39}];
@@ -1383,8 +1391,10 @@
     const clink=prepareClink(first,second,start+replyEnd+.78,shared);
     const sipAt=clink?replyEnd+2.66:replyEnd+.70;
     const sipper=random()<.65?(second.hasCup?second:first.hasCup?first:null):null;
-    const until=start+Math.max(replyEnd+1.05,clink?replyEnd+2.97:0,sipper?sipAt+1.45:0);
-    return {first,second,start,lineEnd,replyAt,replyEnd,until,clink,sipper,sipAt,shared};
+    const turnBackAt=replyEnd+(clink?2.55:.67);
+    // The listener settles a little later. Both turns fit in the shared 10-second window.
+    const until=start+turnBackAt+1.78;
+    return {first,second,start,lineEnd,replyAt,replyEnd,turnBackAt,until,clink,sipper,sipAt,shared};
   }
   function startSeatChat(first,second){
     const chat=makeSeatChat(first,second,elapsed,audienceRandom);
@@ -1494,12 +1504,12 @@
       b.status=chat?'和邻座低声聊天':b.hasCup?'坐着慢慢喝':performing?'坐着听歌':'坐着歇一会儿';
       if(chat){
         const first=chat.first===b,age=elapsed-chat.start;
-        const finish=chat.until-chat.start;
-        const {lineEnd,replyAt,replyEnd,clink}=chat;
+        const {lineEnd,replyAt,replyEnd,turnBackAt,clink}=chat;
         focus=(first?chat.second:chat.first).root.position;
         const sayAt=first?.37:replyAt,sayEnd=first?lineEnd:replyEnd;
-        const ease=T.MathUtils.smoothstep;
-        chatTurn=ease(age,first?0:.52,first?.48:1.10)*(1-ease(age,finish-.48,finish));
+        const {smoothstep:ease,smootherstep:turnEase}=T.MathUtils;
+        const backAt=turnBackAt+(first?0:.22);
+        chatTurn=turnEase(age,first?0:.62,first?.76:1.42)*(1-turnEase(age,backAt,backAt+(first?1.52:1.56)));
         const speaking=ease(age,sayAt,sayAt+.22)*(1-ease(age,sayEnd-.23,sayEnd));
         const nod=sipPulse(age-(first?replyEnd+.14:lineEnd+.08),.50);
         pitch+=(.048+.032*Math.sin((age-sayAt)*10))*speaking+.13*nod;
@@ -1542,14 +1552,10 @@
     const amount=reduceMotion?.62:1;
     const relaxed=seated&&!performing&&!hold.chat&&!talking&&b.sipMix===0;
     let yaw=T.MathUtils.clamp(offset,-.36,.36),settle=0;
-    if(seated&&hold.chat){
-      const stage=cardSpots.vocal;
-      const stageOffset=yawDelta(b.root.rotation.y,Math.atan2(stage.x-point.x,stage.z-point.z));
-      yaw=T.MathUtils.lerp(T.MathUtils.clamp(stageOffset,-.36,.36)*.65,
-        T.MathUtils.clamp(offset,-.96,.96),chatTurn);
+    if(seated&&!talking){
+      yaw=T.MathUtils.lerp(seatGazes[b.seat],T.MathUtils.clamp(offset,-1.10,1.10),chatTurn);
     }
     if(relaxed){
-      yaw*=.65;
       const gesture=b.sharedRoutine?sharedQuietGesture(b,activityTime,passers):quietSeatGesture(b,hold,passers);
       if(gesture){
         const progress=(elapsed-gesture.start)/gesture.duration;
