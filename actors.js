@@ -308,7 +308,7 @@ window.CabinCharacters = (() => {
   function updateVisualHeight(b){
     b.visualHeight=b.motion.position.y*b.model.scale.y+b.outfitHeight*b.motion.scale.y*b.seatedHeightScale;
   }
-  function animate(b,t,dt,guitarCue,serving,beating,kitCue,voiceCue) {
+  function animate(b,t,dt,guitarCue,serving,beating,kitCue,voiceCue,audience) {
     const pace=b.speed/b.walkSpeed;
     const seatPose=b.seatMotion?.seated??(b.seat==null&&!b.props.kit?0:1);
     b.stride=T.MathUtils.damp(b.stride,pace,11,dt);
@@ -330,8 +330,10 @@ window.CabinCharacters = (() => {
     if(b.hit){b.hit.scale.x=1-tuck;b.hit.scale.z=1-tuck;}
     b.motion.position.y=step*.148*jump;
     b.motion.scale.set(1-.50*stretch,1+stretch-squash,1-.47*stretch);
-    b.motion.rotation.z=.018*breathe+.072*step*Math.sin(walkPhase*.5);
-    b.motion.rotation.x=.028*step+(b.seatMotion?.lean??0);
+    b.audiencePitch=T.MathUtils.damp(b.audiencePitch??0,audience?.pitch??0,6,dt);
+    b.audienceLean=T.MathUtils.damp(b.audienceLean??0,audience?.lean??0,6,dt);
+    b.motion.rotation.z=.018*breathe+.072*step*Math.sin(walkPhase*.5)+b.audienceLean;
+    b.motion.rotation.x=.028*step+(b.seatMotion?.lean??0)+b.audiencePitch;
     if(impact>.001){
       const yaw=b.root.rotation.y,cos=Math.cos(yaw),sin=Math.sin(yaw);
       b.motion.rotation.z-=.039*impact*(b.impactX*cos-b.impactZ*sin);
@@ -345,7 +347,7 @@ window.CabinCharacters = (() => {
     }
     const swayAmplitude=b.listening||b.seatMotion?.seated>.02 ? .045 : .13;
     const sway=swayAmplitude*Math.sin(t*.77+b.phase);
-    b.frame.rotation.y=T.MathUtils.damp(b.frame.rotation.y,sway,10,dt);
+    b.frame.rotation.y=T.MathUtils.damp(b.frame.rotation.y,sway+(audience?.yaw??0),10,dt);
     updateVisualHeight(b);
     const footprint=(1-.20*jump*step)*(1-.56*seated);
     b.shade.scale.set(footprint,footprint,1);

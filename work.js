@@ -267,6 +267,14 @@ window.CabinOutfitModelsReady.then(() => {
     const {first,bpm,halfBeats}=track.drumGrid;
     return gridCue(audio.currentTime-first,30/bpm,halfBeats);
   }
+  function audienceBeat(){
+    if(guitarDemo)return (ctx.currentTime-guitarDemo.start)/(2*guitarStep);
+    if(kitPlayback&&drummer?.id==='beat')return (ctx.currentTime-kitPlayback.start)/(2*kitPlayback.step);
+    if(!singing()||audio.seeking||audio.readyState<2||!track.drumGrid)return null;
+    const {first,bpm,halfBeats}=track.drumGrid;
+    const beat=(audio.currentTime-first)*bpm/60;
+    return beat>=0&&beat<halfBeats*.5?beat:null;
+  }
   function kitCue(id){
     if(kitPlayback){
       return drummer?.id===id?gridCue(ctx.currentTime-kitPlayback.start,kitPlayback.step,drumSteps):null;
@@ -690,7 +698,7 @@ window.CabinOutfitModelsReady.then(() => {
     deliverDrink=null;orderUntil=0;bartender=null;selectedDrink=null;sips=0;sipBtn.hidden=true;
     H.player.hasCup=false;H.player.cup.visible=false;H.player.sipMix=0;sipTime=0;
   }
-  window.CabinWork={render,unlock,tick,leave,setPaused,singing,playingGuitar,guitarCue,guitarStroke,kitCue,vocalCue,followingMusic,isBeating,
+  window.CabinWork={render,unlock,tick,leave,setPaused,singing,playingGuitar,guitarCue,guitarStroke,kitCue,vocalCue,followingMusic,isBeating,audienceBeat,
     isServing:id=>(!id||bartender?.id===id)&&!!deliverDrink};
   if(!publicSite)CabinGrokExchange.init();
   CabinCommunity.init();
